@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CraftShare setup</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:32rem;margin:auto;padding:1rem}label{display:block;margin:.7rem 0}input:not([type=checkbox]),select,button{width:100%;padding:.5rem;box-sizing:border-box}</style>
+<h1>CraftShare setup (26.4.1)</h1>
+<label>Server type<select id="loader"><option>fabric<option>paper<option>purpur<option>spigot<option>bukkit<option>neoforge<option>quilt<option>forge</select></label>
+<label>RAM (GB)<input id="ram" type="number" value="4" min="1"></label>
+<label>Name (MOTD)<input id="motd" value="Our server"></label>
+<label>Max players<input id="max" type="number" value="10"></label>
+<label>Difficulty<select id="diff"><option>easy<option selected>normal<option>hard<option>peaceful</select></label>
+<label>Existing server (.zip, optional; its settings are kept)<input id="old" type="file" accept=".zip"></label>
+<label><input id="eula" type="checkbox"> I accept the <a href="https://aka.ms/MinecraftEULA">Minecraft EULA</a></label>
+<button id="go">Build server.zip</button><p id="out"></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+$('go').onclick=async()=>{try{
+ if(!$('eula').checked)throw Error('Accept the EULA first.');
+ $('out').textContent='Working…';
+ let zip=new JSZip();const f=$('old').files[0];
+ if(f){const src=await JSZip.loadAsync(f);
+  const p=Object.keys(src.files).find(n=>/(^|\/)server\.properties$/.test(n));
+  if(p===undefined)throw Error('No server.properties in that zip.');
+  const root=p.slice(0,-'server.properties'.length);
+  for(const [n,e] of Object.entries(src.files))if(!e.dir&&n.startsWith(root))zip.file(n.slice(root.length),await e.async('uint8array'));
+ }else zip.file('server.properties',`motd=${$('motd').value}\nmax-players=${$('max').value}\ndifficulty=${$('diff').value}\n`);
+ zip.remove('.installed');
+ zip.file('eula.txt','eula=true\n');
+ zip.file('craftshare-server.json',JSON.stringify({loader:$('loader').value,ram:+$('ram').value}));
+ const a=document.createElement('a');a.href=URL.createObjectURL(await zip.generateAsync({type:'blob',compression:'DEFLATE'}));a.download='server.zip';a.click();
+ const {repo}=await(await fetch('craftshare.json')).json();
+ $('out').innerHTML=`Downloaded. Now <a href="https://github.com/${repo}/releases/new?tag=state">create a release tagged “state”</a>, attach server.zip and publish. If that release already exists, add the file to it instead.`;
+}catch(e){$('out').textContent=e.message}};
+</script>
