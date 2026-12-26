@@ -12,6 +12,6 @@ public abstract class MultiplayerMixin extends Screen {
   protected MultiplayerMixin(Component t){super(t);}
   @Inject(method="init",at=@At("TAIL"))
   private void cs(CallbackInfo ci){
-    addRenderableWidget(Button.builder(Component.literal("CraftShare"),b->minecraft.gui.setScreen(new Hub(this))).bounds(6,6,80,20).build());
+    addRenderableWidget(Button.builder(Component.literal("CraftShare"),b->minecraft.gui.setScreen(new Hub(this))).bounds(width/2+160,37,80,20).build());
   }
 }
