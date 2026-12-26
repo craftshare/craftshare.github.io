@@ -53,8 +53,8 @@ public class Dash extends Screen {
     spot(end-124,2,60,"Restart",GREY,false,()->power("restart"));
     spot(end-60,2,60,"Stop",RED,false,()->power("stop"));
     if(tab>=3){
-      String[] sub={"Server","Game rules","Performance"};
-      for(int i=0;i<3;i++){int n=i+3;spot(x+i*(w/3),48,w/3-2,sub[i],tab==n?BLUE:GREY,false,()->show(n));}
+      String[] sub={"Server","Game rules","Performance","CraftShare","Backups"};
+      for(int i=0;i<5;i++){int n=i+3;spot(x+i*(w/5),48,w/5-2,sub[i],tab==n?BLUE:GREY,false,()->show(n));}
     }
     try{rows=build();}catch(Exception e){rows=List.of();note="Nothing to show yet. Start the server once";}
     off=Math.max(0,Math.min(off,rows.size()-fit()));
@@ -79,6 +79,7 @@ public class Dash extends Screen {
     }
     y=height-24;
     spot(x,y,60,"Back",GREY,false,this::onClose);
+    if(tab==0)spot(x+64,y,90,"Copy address",GREY,false,()->{if(Host.address.isEmpty())note="No server running";else{minecraft.keyboardHandler.setClipboard(Host.address);note="Copied "+Host.address;}});
     if(tab==1){
       spot(x+64,y,50,"Up",GREY,false,()->{if(open!=null)open=null;else{int c=folder.lastIndexOf('/');folder=c<0?"":folder.substring(0,c);}off=0;apply=null;redo();});
       spot(x+118,y,80,"Open on PC",GREY,false,this::explore);
@@ -125,6 +126,21 @@ public class Dash extends Screen {
         Consumer<String> set=s->{if(!canEdit()){note=why();return;}try{lines.set(n,k+"="+s);Files.write(f,lines);note="Saved. Restart to apply";}catch(Exception e){note=e.getMessage();}};
         out.add(new Row(k+": "+v,"",()->{if(v.equals("true")||v.equals("false")){set.accept(v.equals("true")?"false":"true");redo();}else ask(k,v,set);}));
       }
+    }else if(tab==6){
+      int idle=Extras.idleMinutes();
+      out.add(new Row("Keep running after you leave: "+Host.keep(),"",()->{Host.toggleKeep();redo();}));
+      out.add(new Row("Stop when empty: "+(idle==0?"never":idle+" min"),"",()->{Extras.set("idle",String.valueOf(idle==0?10:idle==10?30:idle==30?60:0));redo();}));
+      out.add(new Row("Join and leave notifications: "+Extras.get("notify").equals("true"),"",()->{Extras.set("notify",String.valueOf(!Extras.get("notify").equals("true")));redo();}));
+      out.add(new Row("Start this server with the game: "+Extras.get("auto").equals(Host.server),"",()->{Extras.set("auto",Extras.get("auto").equals(Host.server)?"":Host.server);redo();}));
+    }else if(tab==7){
+      for(Path p:Extras.backups()){
+        String n=p.getFileName().toString();
+        out.add(new Row(n.replace(".zip",""),"Restore",()->{
+          if(!Admin.op()){note=why();return;}
+          try{Files.writeString(Host.BASE.resolve("restore"),n);note="Press Stop, then Start, to restore";}catch(Exception e){note=e.getMessage();}
+        }));
+      }
+      if(out.isEmpty())note="A backup is made each time you start the server";
     }else if(tab==4){
       var g=gamerules();
       if(g==null){note="Join the server to see gamerules";return out;}

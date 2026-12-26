@@ -43,11 +43,11 @@ public class Host {
   static volatile boolean stopped, expired;
   static Thread log; static Screen home; static List<String> cmd2;
   static void launch() throws Exception {
-    ready=false;
+    ready=false;Extras.reset();
     var run=new ArrayList<String>();run.add(cmd2.get(0));run.addAll(Perf.flags());run.addAll(cmd2.subList(2,cmd2.size()));
     proc=new ProcessBuilder(run).directory(dir.toFile()).redirectErrorStream(true).start();
     var out=proc.inputReader();
-    log=new Thread(()->out.lines().forEach(x->{add(x);System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
+    log=new Thread(()->out.lines().forEach(x->{add(x);Extras.line(x);System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
     log.start();
     while(!ready&&proc.isAlive())Thread.sleep(500);
     if(!ready)throw new IOException("Server failed to start; open the console");
@@ -152,6 +152,7 @@ public class Host {
         String a=l.get("address").getAsString();
         if(a.isEmpty()||l.get("closing").getAsBoolean()){status("Waiting for the host...");Thread.sleep(5000);continue;}
         if(background){status("Someone else is already hosting");return;}
+        address=a;
         connect(parent,a);
         new Thread(()->{try{sync();}catch(Exception e){e.printStackTrace();}}).start();
         watch();
@@ -178,6 +179,7 @@ public class Host {
       Thread.sleep(1000);
       if(Minecraft.getInstance().getConnection()!=null){joined=true;gone=0;}else if(joined)gone++;
       if(proc==null)continue;
+      if(Extras.idle()){status("Nobody online, stopping");stopped=true;return;}
       if(++tick%10==0&&request==null)Admin.poll();
       String r=request;request=null;
       if("stop".equals(r)){stopped=true;return;}
@@ -298,6 +300,7 @@ public class Host {
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
     status("Starting server...");
     Admin.onlyCreator(s);
+    Extras.beforeStart(dir);
     whitelist();
     var cmd=new ArrayList<String>(List.of(java(),"-Xmx"+s.get("ram").getAsInt()+"G"));
     if(loader.endsWith("forge")){

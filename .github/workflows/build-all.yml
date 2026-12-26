@@ -33,3 +33,9 @@ jobs:
         working-directory: ${{ matrix.dir }}
       - uses: actions/upload-artifact@v4
         with: { name: 'craftshare-${{ matrix.dir }}', path: '${{ matrix.dir }}/build/libs/*.jar' }
+      # Quilt loads Fabric mods, so this is the same jar under a Quilt name
+      - if: startsWith(matrix.dir, 'fabric-')
+        run: mkdir quilt && for f in ${{ matrix.dir }}/build/libs/*.jar; do cp "$f" "quilt/$(basename "$f" | sed 's/fabric/quilt/')"; done
+      - if: startsWith(matrix.dir, 'fabric-')
+        uses: actions/upload-artifact@v4
+        with: { name: 'craftshare-quilt-for-${{ matrix.dir }}', path: 'quilt/*.jar' }
