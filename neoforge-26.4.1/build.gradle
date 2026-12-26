@@ -1,0 +1,8 @@
+plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.151' }
+neoForge {
+  version = '26.4.1.5-beta'
+  runs { client { client() } }
+  mods { craftshare { sourceSet sourceSets.main } }
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+base { archivesName = 'craftshare-neoforge-26.4.1' }

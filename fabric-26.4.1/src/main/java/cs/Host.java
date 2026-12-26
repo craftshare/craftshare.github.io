@@ -16,7 +16,8 @@ import java.util.zip.*;
 
 public class Host {
   public static volatile boolean bypass, busy;
-  static final String V="26.4.1", API=Net.SERVICE+"/gh";
+  static final String V="26.4.1";
+  static volatile String API=Net.SERVICE+"/gh";
   static final HttpClient HTTP=HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(15)).build();
   static final HttpClient FOLLOW=HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build();
   static String repo, sha; static ServerData entry;
@@ -64,7 +65,7 @@ public class Host {
   static volatile String server="state";
   static boolean select(String id){
     if(busy&&!id.equals(server))return false;
-    server=id;BASE=id.equals("state")?ROOT:ROOT.resolve(id);return true;
+    server=id;BASE=id.equals("state")?ROOT:ROOT.resolve(id);BASE=ROOT.resolve("group-"+Integer.toHexString(Net.SERVICE.hashCode())).resolve(id);return true;
   }
   static String file(String kind){return "/contents/"+kind+(server.equals("state")?"":"-"+server)+".json";}
   static String token, address="";

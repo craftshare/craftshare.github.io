@@ -9,6 +9,7 @@ public class Hub extends Screen {
   private volatile java.util.List<String[]> servers=java.util.List.of(); private volatile boolean dirty; private boolean started; private volatile String note="Loading...";
   public Hub(Screen back){super(Component.literal("CraftShare"));this.back=back;}
   private void load(){
+    if(Net.SERVICE.equals(Net.NONE)){note="No group yet. Press Settings";return;}
     note="Loading...";
     new Thread(()->{try{
       Host.token=Net.login();
@@ -81,8 +82,7 @@ public class Hub extends Screen {
       addRenderableWidget(Ui.button(guide?"Show settings":"Show install guide",x,8,300,()->{guide=!guide;rebuildWidgets();}));
       status=null;
       if(guide){
-        String[] lines={"Friends need no GitHub account.","1. Install Fabric 1.21.1, CraftShare and Mod Menu.","2. Create a server, or give its owner your username.",
-          "3. Multiplayer > CraftShare > click server > Join.","If nobody is hosting, your PC hosts.","After hosting, wait for Saved before closing."};
+        String[] lines={"JOIN: get the group link from its owner,","paste it in Settings and press Join group.","The owner then adds your username.","CREATE: you need free GitHub and Cloudflare","accounts. Press Copy setup guide in Settings.","Only join people you trust: their server","files and mods run on your PC."};
         for(int i=0;i<lines.length;i++)addRenderableWidget(new StringWidget(x,34+i*12,300,10,Component.literal(lines[i]),font));
       }else{
         addRenderableWidget(Hub.tip(Ui.button("Sign in / copy my ID",x,34,300,Net::test),"Checks your Minecraft account with the CraftShare service"));
@@ -90,6 +90,10 @@ public class Hub extends Screen {
         addRenderableWidget(Hub.tip(Ui.button("Add",x+165,84,65,()->Net.allow(name.getValue().trim(),false)),"Let this player use the server you selected in the list"));
         addRenderableWidget(Ui.button("Remove",x+235,84,65,()->Net.allow(name.getValue().trim(),true)));
         status=addRenderableWidget(new StringWidget(x,60,300,10,Component.literal(Net.result),font));
+        var link=addRenderableWidget(new EditBox(font,x,112,230,20,Component.literal("group link")));
+        link.setMaxLength(200);if(!Net.SERVICE.equals(Net.NONE))link.setValue(Net.SERVICE);
+        addRenderableWidget(Ui.button("Join group",x+235,112,65,()->Net.result=Net.join(link.getValue())));
+        addRenderableWidget(Ui.button("Create a group: copy setup guide link",x,138,300,()->{minecraft.keyboardHandler.setClipboard("https://github.com/craftshare/craftshare.github.io/blob/main/docs/SETUP.md");Net.result="Copied. Paste it in your browser";}));
       }
       addRenderableWidget(Ui.button("Back",x,height-28,300,this::onClose));
     }

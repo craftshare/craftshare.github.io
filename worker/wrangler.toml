@@ -1,0 +1,8 @@
+name = "craftshare"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+keep_vars = true
+[[d1_databases]]
+binding = "DB"
+database_name = "craftshare"
+database_id = "PASTE_DATABASE_ID"

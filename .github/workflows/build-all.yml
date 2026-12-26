@@ -7,6 +7,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { dir: neoforge-26.4.1, java: 25, gradle: 'current' }
+          - { dir: forge-26.4.1, java: 25, gradle: 'current' }
           - { dir: fabric-26.4.1, java: 25, gradle: 'current' }
           - { dir: fabric-1.21.1, java: 25, gradle: 'current' }
           - { dir: fabric-1.21.4, java: 25, gradle: 'current' }

@@ -11,7 +11,17 @@ import java.time.Instant;
 import java.util.Base64;
 
 public class Net {
-  static final String SERVICE="https://craftshare.craftshare.workers.dev";
+  static final java.nio.file.Path GROUP=java.nio.file.Path.of("config/craftshare-group.txt");
+  static final String NONE="https://no-group.invalid";
+  static volatile String SERVICE=saved();
+  static String saved(){try{return java.nio.file.Files.readString(GROUP).trim();}catch(Exception e){return NONE;}}
+  static String join(String link){
+    link=link.trim().replaceAll("/+$","");
+    if(!link.matches("https://[A-Za-z0-9.-]+"))return "Paste a link like https://name.you.workers.dev";
+    if(!Host.select("state"))return "Stop your server first";
+    try{java.nio.file.Files.createDirectories(GROUP.getParent());java.nio.file.Files.writeString(GROUP,link);}catch(Exception e){return e.getMessage();}
+    SERVICE=link;Host.API=link+"/gh";Host.token=null;Host.repo=null;return "Group saved. Press Back, then Refresh";
+  }
   static volatile String result="";
   static HttpResponse<String> post(String url,JsonObject body) throws Exception {
     return Host.HTTP.send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type","application/json")
@@ -42,7 +52,7 @@ public class Net {
       var c=JsonParser.parseString(a.body()).getAsJsonObject();var pair=c.getAsJsonObject("keyPair");
       var key=KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(pem(pair.get("privateKey").getAsString())));
       String uuid=u.getProfileId().toString().replace("-","");long time=System.currentTimeMillis();
-      var sig=Signature.getInstance("SHA256withRSA");sig.initSign(key);sig.update(("craftshare:"+uuid+":"+time).getBytes());
+      var sig=Signature.getInstance("SHA256withRSA");sig.initSign(key);sig.update(("craftshare:"+URI.create(SERVICE).getHost()+":"+uuid+":"+time).getBytes());
       var login=new JsonObject();login.addProperty("uuid",uuid);login.addProperty("name",u.getName());
       login.addProperty("expires",Instant.parse(c.get("expiresAt").getAsString()).toEpochMilli());login.addProperty("time",time);
       login.addProperty("key",Base64.getEncoder().encodeToString(pem(pair.get("publicKey").getAsString())));
