@@ -72,6 +72,8 @@ public class Admin {
     return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
   }
   static void create(String loader,int ram) throws Exception {
+    Host.login();
+    Host.repo=Host.json("https://"+Host.DOMAIN+"/craftshare.json").getAsJsonObject().get("repo").getAsString();
     if(exists())throw new IOException("A server already exists");
     var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/state").build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()==404)Host.text(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString("{\"tag_name\":\"state\",\"name\":\"Server\"}")).build());
