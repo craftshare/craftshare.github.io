@@ -67,7 +67,7 @@ public class Admin {
   static boolean exists() throws Exception {
     var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/"+Host.server).build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()==404)return false;
-    if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
+    if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode()+" "+r.body());
     var rel=JsonParser.parseString(r.body()).getAsJsonObject();
     return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
   }
