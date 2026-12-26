@@ -21,7 +21,7 @@ public class Hub extends Screen {
     addRenderableWidget(Ui.button("Back",x+105,y+24,100,this::onClose));
     addRenderableWidget(tip(Ui.button("\u2699",x-24,y+24,20,()->go(new Options(this))),"CraftShare settings and install guide"));
   }
-  @Override public void tick(){pencil.visible=row.isHovered()||pencil.isHovered()||selected;}
+  @Override public void tick(){pencil.setX(row.isHovered()||pencil.isHovered()||selected?width/2+135:-100);}
   @Override public void onClose(){go(back);}
 
   static class Options extends Screen {
