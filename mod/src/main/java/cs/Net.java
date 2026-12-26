@@ -1,7 +1,9 @@
 package cs;
 import com.google.gson.*;
 import net.minecraft.client.Minecraft;
+import java.io.IOException;
 import java.net.URI;
+import java.util.concurrent.Callable;
 import java.net.http.*;
 import java.security.*;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -16,14 +18,27 @@ public class Net {
       .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
   }
   static byte[] pem(String s){return Base64.getMimeDecoder().decode(s.replaceAll("-----[^-]+-----",""));}
-  static void test(){
-    result="Signing in...";
-    new Thread(()->{try{
+  static void run(Callable<String> job){
+    result="Working...";
+    new Thread(()->{try{result=job.call();}catch(Exception e){e.printStackTrace();result=e.getMessage();}},"craftshare-net").start();
+  }
+  static void test(){run(()->{Host.token=login();String id=Minecraft.getInstance().getUser().getProfileId().toString().replace("-","");
+    var mc=Minecraft.getInstance();mc.execute(()->mc.keyboardHandler.setClipboard(id));return "Signed in. Your ID (copied): "+id;});}
+  // owner only: the username is looked up from the owner's own PC
+  static void allow(String name,boolean remove){run(()->{
+    if(!name.matches("\\w{1,16}"))return "Type a username";
+    var r=Host.HTTP.send(HttpRequest.newBuilder(URI.create("https://api.mojang.com/users/profiles/minecraft/"+name)).build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()!=200)return "No player found";
+    if(Host.token==null)Host.token=login();
+    var o=new JsonObject();o.addProperty("uuid",JsonParser.parseString(r.body()).getAsJsonObject().get("id").getAsString());o.addProperty("name",name);o.addProperty("remove",remove);
+    Host.text(Host.req(SERVICE+"/allow").POST(HttpRequest.BodyPublishers.ofString(o.toString())).build());
+    return (remove?"Removed ":"Added ")+name;});}
+  static String login() throws Exception {
       var u=Minecraft.getInstance().getUser();
       // the access token goes to Mojang only, never to the CraftShare service
       var a=Host.HTTP.send(HttpRequest.newBuilder(URI.create("https://api.minecraftservices.com/player/certificates"))
         .header("Authorization","Bearer "+u.getAccessToken()).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
-      if(a.statusCode()!=200){result="Mojang key request failed: HTTP "+a.statusCode();return;}
+      if(a.statusCode()!=200)throw new IOException("Mojang key request failed: HTTP "+a.statusCode());
       var c=JsonParser.parseString(a.body()).getAsJsonObject();var pair=c.getAsJsonObject("keyPair");
       var key=KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(pem(pair.get("privateKey").getAsString())));
       String uuid=u.getProfileId().toString().replace("-","");long time=System.currentTimeMillis();
@@ -35,8 +50,7 @@ public class Net {
       login.addProperty("proof",Base64.getEncoder().encodeToString(sig.sign()));
       var b=post(SERVICE+"/login",login);
       var o=JsonParser.parseString(b.body()).getAsJsonObject();
-      result=b.statusCode()==200?"Signed in as "+o.get("name").getAsString():"Service said "+b.statusCode()+": "+o.get("error").getAsString();
-    }catch(Exception e){e.printStackTrace();result="Failed: "+e.getMessage();}
-    System.out.println("[CraftShare] "+result);},"craftshare-login").start();
+      if(b.statusCode()!=200)throw new IOException("Sign-in: "+o.get("error").getAsString());
+      return o.get("token").getAsString();
   }
 }

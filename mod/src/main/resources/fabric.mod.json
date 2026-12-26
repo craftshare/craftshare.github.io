@@ -1,1 +1,1 @@
-{"schemaVersion":1,"id":"craftshare","version":"0.7.0","environment":"client","entrypoints":{"modmenu":["cs.Menu"]},"mixins":["craftshare.mixins.json"],"depends":{"minecraft":"26.4.1","fabricloader":">=0.20.1","java":">=25"}}
+{"schemaVersion":1,"id":"craftshare","version":"0.9.0","environment":"client","entrypoints":{"modmenu":["cs.Menu"]},"mixins":["craftshare.mixins.json"],"depends":{"minecraft":"26.4.1","fabricloader":">=0.20.1","java":">=25"}}

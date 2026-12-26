@@ -16,7 +16,7 @@ import java.util.zip.*;
 
 public class Host {
   public static volatile boolean bypass, busy;
-  static final String V="26.4.1", API="https://api.github.com/repos/";
+  static final String V="26.4.1", API=Net.SERVICE+"/gh";
   static final HttpClient HTTP=HttpClient.newHttpClient();
   static final HttpClient FOLLOW=HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
   static String repo, sha; static ServerData entry;
@@ -59,7 +59,14 @@ public class Host {
     var me=new JsonObject();me.addProperty("uuid",id);me.addProperty("name",u.getName());list.add(me);
     Files.writeString(f,list.toString());
   }
-  static final Path TOKEN=Path.of("config/craftshare-token.txt"), BASE=Path.of("craftshare").toAbsolutePath();
+  static final Path TOKEN=Path.of("config/craftshare-token.txt"), ROOT=Path.of("craftshare").toAbsolutePath();
+  static volatile Path BASE=ROOT;
+  static volatile String server="state";
+  static boolean select(String id){
+    if(busy&&!id.equals(server))return false;
+    server=id;BASE=id.equals("state")?ROOT:ROOT.resolve(id);return true;
+  }
+  static String file(String kind){return "/contents/"+kind+(server.equals("state")?"":"-"+server)+".json";}
   static String token, address="";
   static volatile boolean closing, hosting, hooked;
   public static boolean trusted(String host){return DOMAIN.equalsIgnoreCase(host);}
@@ -71,24 +78,7 @@ public class Host {
     worker=t;
   }
   static volatile Thread worker;
-  static JsonObject form(String url,String body) throws Exception {
-    return JsonParser.parseString(text(HttpRequest.newBuilder(URI.create(url)).header("Accept","application/json").header("Content-Type","application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)).build())).getAsJsonObject();
-  }
-  static void login() throws Exception {
-    if(Files.exists(TOKEN)){token=Files.readString(TOKEN).trim();return;}
-    var d=form("https://github.com/login/device/code","client_id="+CLIENT_ID);
-    String code=d.get("user_code").getAsString();
-    Minecraft mc=Minecraft.getInstance();mc.execute(()->mc.keyboardHandler.setClipboard(code));
-    status("Code "+code+" (copied): github.com/login/device");
-    long wait=d.get("interval").getAsLong()+1, end=System.currentTimeMillis()+d.get("expires_in").getAsLong()*1000;
-    while(System.currentTimeMillis()<end){
-      Thread.sleep(wait*1000);
-      var r=form("https://github.com/login/oauth/access_token","client_id="+CLIENT_ID+"&device_code="+d.get("device_code").getAsString()+"&grant_type=urn:ietf:params:oauth:grant-type:device_code");
-      if(r.has("access_token")){token=r.get("access_token").getAsString();Files.createDirectories(TOKEN.getParent());Files.writeString(TOKEN,token);return;}
-      if(r.get("error").getAsString().equals("slow_down"))wait+=5;
-    }
-    throw new IOException("Sign-in timed out, join again");
-  }
+  static void login() throws Exception {if(token==null)token=Net.login();}
   static void status(String s){last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
   static void connect(Screen parent,String addr){
     Minecraft mc=Minecraft.getInstance();
@@ -96,7 +86,7 @@ public class Host {
   }
   static HttpRequest.Builder req(String url){
     var b=HttpRequest.newBuilder(URI.create(url)).header("User-Agent","CraftShare/0.1 (github.com)");
-    if(url.startsWith(API)||url.startsWith("https://uploads.github.com/"))b.header("Authorization","Bearer "+token);
+    if(url.startsWith(Net.SERVICE))b.header("Authorization","Bearer "+token);
     return b;
   }
   static String text(HttpRequest r) throws Exception {
@@ -107,6 +97,7 @@ public class Host {
   static String get(String u) throws Exception {return text(req(u).build());}
   static JsonElement json(String u) throws Exception {return JsonParser.parseString(get(u));}
   static void download(String u,Path to) throws Exception {
+    Files.deleteIfExists(to);
     var res=FOLLOW.send(req(u).build(),BodyHandlers.ofFile(to));
     if(res.statusCode()>=300)throw new IOException("Download failed "+u);
   }
@@ -115,22 +106,22 @@ public class Host {
     var body=new JsonObject();body.addProperty("message","lock");
     body.addProperty("content",Base64.getEncoder().encodeToString(lock.toString().getBytes()));
     if(sha!=null)body.addProperty("sha",sha);
-    var res=HTTP.send(req(API+repo+"/contents/lock.json").PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build(),BodyHandlers.ofString());
+    var res=HTTP.send(req(API+repo+file("lock")).PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build(),BodyHandlers.ofString());
     if(res.statusCode()>=300)return false;
     sha=JsonParser.parseString(res.body()).getAsJsonObject().getAsJsonObject("content").get("sha").getAsString();
     return true;
   }
   static JsonObject readLock() throws Exception {
-    var r=HTTP.send(req(API+repo+"/contents/lock.json").build(),BodyHandlers.ofString());
+    var r=HTTP.send(req(API+repo+file("lock")).build(),BodyHandlers.ofString());
     if(r.statusCode()==404){sha=null;return null;}
-    if(r.statusCode()==401){Files.deleteIfExists(TOKEN);throw new IOException("Sign-in expired, join again");}
+    if(r.statusCode()==401){token=null;throw new IOException("Sign-in expired, join again");}
     if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
     var o=JsonParser.parseString(r.body()).getAsJsonObject();sha=o.get("sha").getAsString();
     return JsonParser.parseString(new String(Base64.getMimeDecoder().decode(o.get("content").getAsString()))).getAsJsonObject();
   }
   static void run(Screen parent) throws Exception {
     login();
-    repo=json("https://"+DOMAIN+"/craftshare.json").getAsJsonObject().get("repo").getAsString();
+    repo="";
     if(!Admin.exists()){Ui.open(new Ui.Create(parent));return;}
     while(true){
       proc=null;ready=false;closing=false;stopped=false;expired=false;address="";
@@ -150,7 +141,10 @@ public class Host {
       hosting=true;
       Thread beat=new Thread(()->{while(true){try{Thread.sleep(45000);if(!writeLock())status("Lost lock");}catch(InterruptedException e){return;}catch(Exception e){e.printStackTrace();}}});
       beat.setDaemon(true);beat.start();
-      try{host(parent);}finally{beat.interrupt();beat.join();}
+      try{host(parent);}catch(Exception e){
+        if(!ready){beat.interrupt();beat.join();var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
+          text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());}
+        throw e;}finally{beat.interrupt();beat.join();}
       return;
     }
   }
@@ -171,7 +165,7 @@ public class Host {
       }
     }
   }
-  static JsonObject release() throws Exception {return json(API+repo+"/releases/tags/state").getAsJsonObject();}
+  static JsonObject release() throws Exception {return json(API+repo+"/releases/tags/"+server).getAsJsonObject();}
   static List<JsonObject> assets(JsonObject rel,String prefix){
     var l=new ArrayList<JsonObject>();
     for(var a:rel.getAsJsonArray("assets"))if(a.getAsJsonObject().get("name").getAsString().startsWith(prefix))l.add(a.getAsJsonObject());
@@ -179,6 +173,7 @@ public class Host {
     return l;
   }
   static void fetch(JsonObject asset,Path to) throws Exception {
+    Files.deleteIfExists(to);
     var r=HTTP.send(req(asset.get("url").getAsString()).header("Accept","application/octet-stream").build(),BodyHandlers.ofFile(to));
     if(r.statusCode()==302)download(r.headers().firstValue("location").orElseThrow(),to);
     else if(r.statusCode()!=200)throw new IOException("Asset HTTP "+r.statusCode());
@@ -229,7 +224,7 @@ public class Host {
     }
   }
   static void upload(String id,String name,Path file) throws Exception {
-    text(req("https://uploads.github.com/repos/"+repo+"/releases/"+id+"/assets?name="+name)
+    text(req(Net.SERVICE+"/gh-upload"+"/releases/"+id+"/assets?name="+name)
       .header("Content-Type","application/octet-stream").POST(HttpRequest.BodyPublishers.ofFile(file)).build());
   }
   static synchronized void save() throws Exception {
@@ -305,7 +300,7 @@ public class Host {
     if(stopped){expired=true;writeLock();status("Server stopped and saved.");return;}
     var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
     synchronized(Host.class){del.addProperty("sha",sha);}
-    text(req(API+repo+"/contents/lock.json").method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
+    text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
     status("Saved.");
   }
   static synchronized void stop() throws IOException {

@@ -24,18 +24,20 @@ public class Ui {
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
   public static class Create extends Screen {
-    private final Screen back; private int type, ram=4; private boolean eula;
+    private final Screen back; private int type, ram=4; private boolean eula; private String name="My server"; private EditBox box;
     private static final String[] TYPES={"fabric","paper","purpur","spigot","bukkit","neoforge","quilt","forge"};
     public Create(Screen back){super(Component.literal("Create server"));this.back=back;}
     @Override protected void init(){
       int x=width/2-100,y=height/2-60;
+      if(box!=null)name=box.getValue();
+      box=addRenderableWidget(new EditBox(font,x,y-24,200,20,Component.literal("name")));box.setMaxLength(32);box.setValue(name);
       addRenderableWidget(button("Type: "+TYPES[type],x,y,200,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
       addRenderableWidget(button("RAM: "+ram+" GB",x,y+24,200,()->{ram=ram%12+2;rebuildWidgets();}));
       addRenderableWidget(button("Accept Minecraft EULA: "+(eula?"yes":"no"),x,y+48,200,()->{eula=!eula;rebuildWidgets();}));
       addRenderableWidget(button("Create",x,y+80,200,()->{
         if(!eula)return;
         Host.last="Creating server...";open(new Status(back));
-        new Thread(()->{try{Admin.create(TYPES[type],ram);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
+        new Thread(()->{try{Admin.create(TYPES[type],ram,box.getValue());Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
       }));
       addRenderableWidget(button("Cancel",x,y+104,200,this::onClose));
     }

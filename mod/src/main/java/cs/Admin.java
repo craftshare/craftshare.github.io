@@ -25,17 +25,17 @@ public class Admin {
       if(Host.repo==null)throw new IOException("Join the server first");
       var body=new JsonObject();body.addProperty("message",action);
       body.addProperty("content",Base64.getEncoder().encodeToString(action.getBytes()));
-      Host.text(Host.req(Host.API+Host.repo+"/contents/request.json").PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build());
+      Host.text(Host.req(Host.API+Host.repo+Host.file("request")).PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build());
       Host.add("Asked the host to "+action);
     }catch(Exception e){Host.add("Failed: "+e.getMessage());}}).start();
   }
   // host side: pick up a stop or restart asked for by another player
   static void poll(){
     try{
-      var o=Host.json(Host.API+Host.repo+"/contents/request.json").getAsJsonObject();
+      var o=Host.json(Host.API+Host.repo+Host.file("request")).getAsJsonObject();
       String a=new String(Base64.getMimeDecoder().decode(o.get("content").getAsString()));
       var del=new JsonObject();del.addProperty("message","done");del.addProperty("sha",o.get("sha").getAsString());
-      Host.text(Host.req(Host.API+Host.repo+"/contents/request.json").method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
+      Host.text(Host.req(Host.API+Host.repo+Host.file("request")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
       Host.request=a;
     }catch(Exception none){}
   }
@@ -65,18 +65,18 @@ public class Admin {
     }catch(Exception e){Host.add("Failed: "+e.getMessage());}
   }
   static boolean exists() throws Exception {
-    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/state").build(),HttpResponse.BodyHandlers.ofString());
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/"+Host.server).build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()==404)return false;
     if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
     var rel=JsonParser.parseString(r.body()).getAsJsonObject();
     return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
   }
-  static void create(String loader,int ram) throws Exception {
-    Host.login();
-    Host.repo=Host.json("https://"+Host.DOMAIN+"/craftshare.json").getAsJsonObject().get("repo").getAsString();
-    if(exists())throw new IOException("A server already exists");
-    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/state").build(),HttpResponse.BodyHandlers.ofString());
-    if(r.statusCode()==404)Host.text(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString("{\"tag_name\":\"state\",\"name\":\"Server\"}")).build());
+  static void create(String loader,int ram,String name) throws Exception {
+    Host.login();Host.repo="";
+    if(!Host.select("state"))throw new IOException("Stop your current server first");
+    if(exists())Host.select("state-"+System.currentTimeMillis());
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/"+Host.server).build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()==404)Host.text(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString("{\"tag_name\":\""+Host.server+"\",\"name\":\""+name.replaceAll("[^\\w '-]","")+"\"}")).build());
     var u=Minecraft.getInstance().getUser();
     Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
     try(var out=new ZipOutputStream(Files.newOutputStream(z))){
