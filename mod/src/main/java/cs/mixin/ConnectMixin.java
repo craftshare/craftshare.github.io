@@ -1,4 +1,5 @@
-package cs;
+package cs.mixin;
+import cs.Host;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
