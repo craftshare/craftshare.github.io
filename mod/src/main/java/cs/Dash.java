@@ -30,6 +30,18 @@ public class Dash extends Screen {
     if(!Admin.op()){note="Only OPs can do that";return;}
     if(Host.hosting)Host.command(c);else if(minecraft.getConnection()!=null)minecraft.getConnection().sendCommand(c);else note="Join the server first";
   }
+  // found by type, so it does not depend on the game's method names
+  @SuppressWarnings("unchecked")
+  private com.mojang.brigadier.tree.CommandNode<Object> gamerules(){
+    var c=minecraft.getConnection();if(c==null)return null;
+    try{
+      for(var f:c.getClass().getDeclaredFields())if(f.getType()==com.mojang.brigadier.CommandDispatcher.class){
+        f.setAccessible(true);
+        return ((com.mojang.brigadier.CommandDispatcher<Object>)f.get(c)).getRoot().getChild("gamerule");
+      }
+    }catch(Exception e){e.printStackTrace();}
+    return null;
+  }
   @Override protected void init(){
     rows.clear();players=null;input=null;
     for(int i=0;i<TABS.length;i++){int n=i;add((i==tab?"> ":"")+TABS[i],HELP[i],6,28+i*22,80,()->{tab=n;note="";armed="";page=0;rebuildWidgets();});}
@@ -53,7 +65,7 @@ public class Dash extends Screen {
         else try{Perf.write(ram,Perf.MODES[mode],"");note="Saved. Press Restart to apply";}catch(Exception e){note=e.getMessage();}
       });
     }else if(tab==2){
-      var c=minecraft.getConnection();var g=c==null?null:c.getCommands().getRoot().getChild("gamerule");
+      var g=gamerules();
       if(g==null)note="Join the server as an OP to see its gamerules";
       else{
         var nodes=g.getChildren().stream().filter(n->!n.getName().startsWith("minecraft:")||g.getChild(n.getName().substring(10))==null)
