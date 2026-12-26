@@ -58,13 +58,13 @@ public class Hub extends Screen {
       addRenderableWidget(Ui.button(guide?"Show settings":"Show install guide",x,8,300,()->{guide=!guide;rebuildWidgets();}));
       status=null;
       if(guide){
-        String[] lines={"Friends need no GitHub account.","1. Install Fabric 26.4.1, CraftShare and Mod Menu.","2. Tell the owner your Minecraft username.",
+        String[] lines={"Friends need no GitHub account.","1. Install Fabric 26.4.1, CraftShare and Mod Menu.","2. Create a server, or give its owner your username.",
           "3. Multiplayer > CraftShare > click server > Join.","If nobody is hosting, your PC hosts.","After hosting, wait for Saved before closing."};
         for(int i=0;i<lines.length;i++)addRenderableWidget(new StringWidget(x,34+i*12,300,10,Component.literal(lines[i]),font));
       }else{
         addRenderableWidget(Hub.tip(Ui.button("Sign in / copy my ID",x,34,300,Net::test),"Checks your Minecraft account with the CraftShare service"));
         var name=addRenderableWidget(new EditBox(font,x,84,160,20,Component.literal("username")));
-        addRenderableWidget(Hub.tip(Ui.button("Add",x+165,84,65,()->Net.allow(name.getValue().trim(),false)),"Owner: let this player join and host"));
+        addRenderableWidget(Hub.tip(Ui.button("Add",x+165,84,65,()->Net.allow(name.getValue().trim(),false)),"Let this player use the server you selected in the list"));
         addRenderableWidget(Ui.button("Remove",x+235,84,65,()->Net.allow(name.getValue().trim(),true)));
         status=addRenderableWidget(new StringWidget(x,60,300,10,Component.literal(Net.result),font));
       }

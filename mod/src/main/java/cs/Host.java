@@ -86,7 +86,7 @@ public class Host {
   }
   static HttpRequest.Builder req(String url){
     var b=HttpRequest.newBuilder(URI.create(url)).header("User-Agent","CraftShare/0.1 (github.com)");
-    if(url.startsWith(Net.SERVICE))b.header("Authorization","Bearer "+token);
+    if(url.startsWith(Net.SERVICE))b.header("Authorization","Bearer "+token).header("X-Server",server);
     return b;
   }
   static String text(HttpRequest r) throws Exception {

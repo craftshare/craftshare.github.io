@@ -30,7 +30,7 @@ public class Net {
     var r=Host.HTTP.send(HttpRequest.newBuilder(URI.create("https://api.mojang.com/users/profiles/minecraft/"+name)).build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()!=200)return "No player found";
     if(Host.token==null)Host.token=login();
-    var o=new JsonObject();o.addProperty("uuid",JsonParser.parseString(r.body()).getAsJsonObject().get("id").getAsString());o.addProperty("name",name);o.addProperty("remove",remove);
+    var o=new JsonObject();o.addProperty("uuid",JsonParser.parseString(r.body()).getAsJsonObject().get("id").getAsString());o.addProperty("name",name);o.addProperty("remove",remove);o.addProperty("server",Host.server);
     Host.text(Host.req(SERVICE+"/allow").POST(HttpRequest.BodyPublishers.ofString(o.toString())).build());
     return (remove?"Removed ":"Added ")+name;});}
   static String login() throws Exception {

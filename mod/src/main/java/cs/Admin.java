@@ -67,16 +67,16 @@ public class Admin {
   static boolean exists() throws Exception {
     var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/"+Host.server).build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()==404)return false;
-    if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode()+" "+r.body());
+    if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
     var rel=JsonParser.parseString(r.body()).getAsJsonObject();
     return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
   }
   static void create(String loader,int ram,String name) throws Exception {
     Host.login();Host.repo="";
-    if(!Host.select("state"))throw new IOException("Stop your current server first");
-    if(exists())Host.select("state-"+System.currentTimeMillis());
-    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/"+Host.server).build(),HttpResponse.BodyHandlers.ofString());
-    if(r.statusCode()==404)Host.text(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString("{\"tag_name\":\""+Host.server+"\",\"name\":\""+name.replaceAll("[^\\w '-]","")+"\"}")).build());
+    if(!Host.select("state-"+System.currentTimeMillis()))throw new IOException("Stop your current server first");
+    var body=new JsonObject();body.addProperty("tag_name",Host.server);body.addProperty("name",name);
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()>=300)throw new IOException(r.body());
     var u=Minecraft.getInstance().getUser();
     Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
     try(var out=new ZipOutputStream(Files.newOutputStream(z))){
