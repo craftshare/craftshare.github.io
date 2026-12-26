@@ -9,8 +9,20 @@ import java.util.zip.*;
 
 public class Admin {
   static Path file(String n){return Host.BASE.resolve("server").resolve(n);}
+  // the server's creator is the only OP
+  static void onlyCreator(JsonObject s) throws Exception {
+    Path f=file("ops.json");
+    if(!s.has("owner")&&Files.exists(f)){ // older servers: the creator was written first
+      var l=JsonParser.parseString(Files.readString(f)).getAsJsonArray();
+      if(!l.isEmpty()){s.add("owner",l.get(0).getAsJsonObject());Files.writeString(file("craftshare-server.json"),s.toString());}
+    }
+    if(!s.has("owner"))return;
+    var who=s.getAsJsonObject("owner").deepCopy();who.addProperty("level",4);
+    Files.writeString(f,"["+who+"]");
+  }
   static boolean op(){
     try{
+      if(Files.exists(Host.BASE.resolve("creator")))return true;
       Path f=file("ops.json");
       var l=Files.exists(f)?JsonParser.parseString(Files.readString(f)).getAsJsonArray():new JsonArray();
       if(l.isEmpty())return Host.hosting; // no ops yet: the host is in charge
@@ -41,7 +53,7 @@ public class Admin {
   }
   static void addJar(Path jar){
     try{
-      if(!Host.hosting||!op()||!jar.toString().endsWith(".jar")){Host.add("Only an OP who is hosting can add .jar files");return;}
+      if(!Host.hosting||!op()||!jar.toString().endsWith(".jar")){Host.add("Only the creator, while hosting, can add .jar files");return;}
       String t=JsonParser.parseString(Files.readString(file("craftshare-server.json"))).getAsJsonObject().get("loader").getAsString();
       Path d=file(List.of("paper","purpur","spigot","bukkit").contains(t)?"plugins":"mods");
       Files.createDirectories(d);Files.copy(jar,d.resolve(jar.getFileName()),StandardCopyOption.REPLACE_EXISTING);
@@ -50,7 +62,7 @@ public class Admin {
   }
   static void wipe(String name){
     try{
-      if(!Host.hosting||!op()){Host.add("Only an OP who is hosting can delete player data");return;}
+      if(!Host.hosting||!op()){Host.add("Only the creator, while hosting, can delete player data");return;}
       var c=Minecraft.getInstance().getConnection();
       if(c!=null)for(var p:c.getOnlinePlayers())if(p.getProfile().getName().equalsIgnoreCase(name)){Host.add("That player must be offline");return;}
       String id=null;
@@ -80,12 +92,13 @@ public class Admin {
     var u=Minecraft.getInstance().getUser();
     Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
     try(var out=new ZipOutputStream(Files.newOutputStream(z))){
-      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+",\"version\":\""+Host.V+"\"}",
+      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+",\"version\":\""+Host.V+"\",\"owner\":{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\"}}",
           "eula.txt","eula=true\n","server.properties","motd=Our server\n",
           "ops.json","[{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\",\"level\":4}]").entrySet()){
         out.putNextEntry(new ZipEntry(f.getKey()));out.write(f.getValue().getBytes());
       }
     }
     Host.upload(Host.release().get("id").getAsString(),"server-"+System.currentTimeMillis()+".zip",z);
+    Files.writeString(Host.BASE.resolve("creator"),"");
   }
 }

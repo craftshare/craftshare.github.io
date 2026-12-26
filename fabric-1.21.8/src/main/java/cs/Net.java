@@ -30,9 +30,9 @@ public class Net {
   static byte[] pem(String s){return Base64.getMimeDecoder().decode(s.replaceAll("-----[^-]+-----",""));}
   static void run(Callable<String> job){
     result="Working...";
-    new Thread(()->{try{result=job.call();}catch(Exception e){e.printStackTrace();result=e.getMessage();}},"craftshare-net").start();
+    new Thread(()->{try{result=job.call();}catch(Exception e){e.printStackTrace();result=e.getMessage()!=null?e.getMessage():"Can't reach the group. Check the link";}},"craftshare-net").start();
   }
-  static void test(){run(()->{Host.token=login();String id=Minecraft.getInstance().getUser().getProfileId().toString().replace("-","");
+  static void test(){run(()->{if(SERVICE.equals(NONE))return "Join a group first";Host.token=login();String id=Minecraft.getInstance().getUser().getProfileId().toString().replace("-","");
     var mc=Minecraft.getInstance();mc.execute(()->mc.keyboardHandler.setClipboard(id));return "Signed in. Your ID (copied): "+id;});}
   // owner only: the username is looked up from the owner's own PC
   static void allow(String name,boolean remove){run(()->{

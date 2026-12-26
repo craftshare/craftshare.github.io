@@ -28,17 +28,19 @@ public class Dash extends Screen {
     spots.add(new Spot(x,y,w,t,color,row,addRenderableWidget(Ui.button(t,x,y,w,r))));
   }
   private void create(boolean dir){
-    if(!canEdit()){note="Only an OP who is hosting can create files";redo();return;}
+    if(!canEdit()){note=why();redo();return;}
     ask(dir?"new folder name":"new file name","",v->{try{
       Path p=root().resolve(folder).resolve(Path.of(v).getFileName());
       if(dir)Files.createDirectory(p);else Files.createFile(p);
       note="Created "+v;
     }catch(Exception e){note="Could not create "+v;}});
   }
+  private static String why(){return Admin.op()?"Press Start to host first. Files are on the host's PC":"Only the server's creator can do that";}
+  private void power(String action){if(Host.hosting||Admin.op())Admin.power(action);else note=why();}
   private void redo(){rebuildWidgets();}
   private void show(int n){tab=n;off=0;open=null;apply=null;armed="";typed="";note="";redo();}
   private void command(String c){
-    if(!Admin.op())note="Only OPs can do that";
+    if(!Admin.op())note=why();
     else if(Host.hosting)Host.command(c);
     else if(minecraft.getConnection()!=null)minecraft.getConnection().sendCommand(c);
     else note="Join the server first";
@@ -48,8 +50,8 @@ public class Dash extends Screen {
     spots.clear();int x=cx(),w=cw(),end=x+w;
     for(int i=0;i<TABS.length;i++){int n=i;spot(width/2-160+i*80,24,80,i==1?"File Manager":TABS[i],TAB,false,()->show(n));}
     spot(end-188,2,60,"Start",BLUE,false,()->{if(minecraft.getConnection()==null)Host.join(back,Host.DOMAIN,null);});
-    spot(end-124,2,60,"Restart",GREY,false,()->Admin.power("restart"));
-    spot(end-60,2,60,"Stop",RED,false,()->Admin.power("stop"));
+    spot(end-124,2,60,"Restart",GREY,false,()->power("restart"));
+    spot(end-60,2,60,"Stop",RED,false,()->power("stop"));
     if(tab>=3){
       String[] sub={"Server","Game rules","Performance"};
       for(int i=0;i<3;i++){int n=i+3;spot(x+i*(w/3),48,w/3-2,sub[i],tab==n?BLUE:GREY,false,()->show(n));}
@@ -90,11 +92,11 @@ public class Dash extends Screen {
       if(open!=null){
         Path f=root().resolve(open);var lines=Files.readAllLines(f);
         for(int i=0;i<lines.size();i++){int n=i;out.add(new Row(lines.get(i),"",()->{
-          if(!canEdit()){note="Read only unless you are hosting as OP";return;}
+          if(!canEdit()){note=why();return;}
           ask("line "+(n+1),lines.get(n),v->{try{lines.set(n,v);Files.write(f,lines);note="Saved. Restart to apply";}catch(Exception e){note=e.getMessage();}});
         }));}
         out.add(new Row("+ Add line","",()->{
-          if(!canEdit()){note="Read only unless you are hosting as OP";return;}
+          if(!canEdit()){note=why();return;}
           ask("a new line","",v->{try{lines.add(v);Files.write(f,lines);}catch(Exception e){note=e.getMessage();}});
         }));
       }else try(var list=Files.list(root().resolve(folder))){
@@ -120,12 +122,12 @@ public class Dash extends Screen {
       for(int i=0;i<lines.size();i++){
         int n=i,eq=lines.get(i).indexOf('=');if(eq<0||lines.get(i).startsWith("#"))continue;
         String k=lines.get(i).substring(0,eq),v=lines.get(i).substring(eq+1);
-        Consumer<String> set=s->{if(!canEdit()){note="Only an OP who is hosting can save";return;}try{lines.set(n,k+"="+s);Files.write(f,lines);note="Saved. Restart to apply";}catch(Exception e){note=e.getMessage();}};
+        Consumer<String> set=s->{if(!canEdit()){note=why();return;}try{lines.set(n,k+"="+s);Files.write(f,lines);note="Saved. Restart to apply";}catch(Exception e){note=e.getMessage();}};
         out.add(new Row(k+": "+v,"",()->{if(v.equals("true")||v.equals("false")){set.accept(v.equals("true")?"false":"true");redo();}else ask(k,v,set);}));
       }
     }else if(tab==4){
       var g=gamerules();
-      if(g==null){note="Join the server as an OP to see gamerules";return out;}
+      if(g==null){note="Join the server to see gamerules";return out;}
       var nodes=g.getChildren().stream().filter(n->!n.getName().startsWith("minecraft:")||g.getChild(n.getName().substring(10))==null).sorted(Comparator.comparing(n->n.getName())).toList();
       if(!asked&&Host.hosting){asked=true;for(var n:nodes)Host.command("gamerule "+n.getName());}
       for(var n:nodes){
@@ -146,12 +148,12 @@ public class Dash extends Screen {
     return null;
   }
   private void remove(Path p,String id){
-    if(!canEdit()){note="Only an OP who is hosting can delete";return;}
+    if(!canEdit()){note=why();return;}
     if(!armed.equals(id))armed=id;else try{Files.delete(p);armed="";}catch(Exception e){note=e.getMessage();}
     redo();
   }
   private void perf(int ram,String mode){
-    if(!canEdit()){note="Only an OP who is hosting can save";return;}
+    if(!canEdit()){note=why();return;}
     try{Perf.write(ram,mode,"");note="Saved. Restart to apply";}catch(Exception e){note=e.getMessage();}
     redo();
   }
@@ -172,7 +174,7 @@ public class Dash extends Screen {
     }catch(Exception e){note="Search failed: "+e.getMessage();}dirty=true;}).start();
   }
   private void install(String id,String title){
-    if(!canEdit()){note="Only an OP who is hosting can install";return;}
+    if(!canEdit()){note=why();return;}
     note="Downloading "+title+"...";
     new Thread(()->{try{
       String l=loader();
@@ -184,7 +186,7 @@ public class Dash extends Screen {
     }catch(Exception e){note="Install failed: "+e.getMessage();}dirty=true;}).start();
   }
   @Override public void onFilesDrop(List<Path> files){
-    if(!canEdit()||(tab!=1&&tab!=2)){note="Open Files or Mods while hosting as OP";return;}
+    if(!canEdit()||(tab!=1&&tab!=2)){note=why();return;}
     for(Path p:files)try{
       if(tab==2)Admin.addJar(p);else Files.copy(p,root().resolve(folder).resolve(p.getFileName()),StandardCopyOption.REPLACE_EXISTING);
       note="Added "+p.getFileName();
@@ -257,7 +259,7 @@ public class Dash extends Screen {
         g.text(font,font.plainSubstrByWidth(l,w-12),x+6,55+(i-first)*11,l.contains("ERROR")?0xFFFF8A8A:l.contains("WARN")?0xFFFFD666:0xFFE4E7EB,false);
       }
     }
-    String msg=apply!=null?"Editing "+editName:note;
+    String msg=apply!=null?"Editing "+editName:String.valueOf(note==null?"Something went wrong":note);
     g.text(font,font.plainSubstrByWidth(msg,w-270),x+80,9,0xFFFFD666,false);
   }
   @Override public void onClose(){minecraft.gui.setScreen(back);}

@@ -282,6 +282,7 @@ public class Host {
     if(!made.equals(V))throw new IOException("This server needs Minecraft "+made);
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
     status("Starting server...");
+    Admin.onlyCreator(s);
     whitelist();
     var cmd=new ArrayList<String>(List.of(java(),"-Xmx"+s.get("ram").getAsInt()+"G"));
     if(loader.endsWith("forge")){
