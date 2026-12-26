@@ -167,7 +167,7 @@ public class Host {
       beat.setDaemon(true);beat.start();
       try{host(parent);}catch(Exception e){
         {beat.interrupt();beat.join();var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
-          text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());}
+          try{text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());}catch(Exception x){e.addSuppressed(x);}}
         throw e;}finally{beat.interrupt();beat.join();}
       return;
     }
@@ -234,7 +234,7 @@ public class Host {
     Path tmp=BASE.resolve("down.tmp"), seen=BASE.resolve("imported");
     String made=zips.isEmpty()?"":zips.get(0).get("created_at").getAsString();
     if(!zips.isEmpty()&&(mans.isEmpty()||made.compareTo(mans.get(0).get("created_at").getAsString())>0)){
-      if(Files.exists(seen)&&Files.readString(seen).equals(made))return;
+      if(Files.exists(seen)&&Files.readString(seen).equals(made)&&Files.exists(dir.resolve("craftshare-server.json")))return;
       for(var b:buckets())for(Path p:b)Files.delete(p);
       fetch(zips.get(0),tmp);unzip(tmp);Files.writeString(seen,made);return;
     }
