@@ -23,7 +23,7 @@ public class Host {
   static Process proc; static Path dir; static volatile boolean ready;
 
   // EDIT THESE TWO, then build
-  static final String DOMAIN="YOUR-ORG.github.io", CLIENT_ID="YOUR_GITHUB_APP_CLIENT_ID";
+  static final String DOMAIN="craftshare.github.io", CLIENT_ID="Iv23ligiCOMugf6vtd8S";
   static final Path TOKEN=Path.of("config/craftshare-token.txt"), BASE=Path.of("craftshare").toAbsolutePath();
   static String token, address="";
   static volatile boolean closing, hosting, hooked;
