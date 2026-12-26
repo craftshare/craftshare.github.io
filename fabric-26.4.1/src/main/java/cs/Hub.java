@@ -54,8 +54,8 @@ public class Hub extends Screen {
     addRenderableWidget(Ui.button("Refresh",x+104,y+24,100,()->{selected=-1;load();rebuildWidgets();}));
     addRenderableWidget(Ui.button("Back",x+208,y+24,100,this::onClose));
   }
-  @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float a){
-    super.extractRenderState(g,mx,my,a);
+  @Override public void extractRenderState(GuiGraphicsExtractor g){
+    super.extractRenderState(g);
     g.text(font,"CraftShare Servers",width/2-font.width("CraftShare Servers")/2,12,0xFFFFFFFF,true);
     var list=servers;
     for(int i=off;i<Math.min(list.size(),off+fit());i++){

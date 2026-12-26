@@ -7,10 +7,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { dir: mod, java: 25, gradle: 'current' }
-          - { dir: fabric-1.21.1, java: 21, gradle: 'current' }
-          - { dir: fabric-1.21.4, java: 21, gradle: 'current' }
-          - { dir: fabric-1.21.8, java: 21, gradle: 'current' }
+          - { dir: fabric-26.4.1, java: 25, gradle: 'current' }
+          - { dir: fabric-1.21.1, java: 25, gradle: 'current' }
+          - { dir: fabric-1.21.4, java: 25, gradle: 'current' }
+          - { dir: fabric-1.21.8, java: 25, gradle: 'current' }
           - { dir: neoforge-1.21.1, java: 21, gradle: 'current' }
           - { dir: neoforge-1.21.4, java: 21, gradle: 'current' }
           - { dir: neoforge-1.21.8, java: 21, gradle: 'current' }
@@ -24,6 +24,9 @@ jobs:
         with: { distribution: temurin, java-version: '${{ matrix.java }}' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '${{ matrix.gradle }}' }
+      - name: Share the one Settings.java
+        if: matrix.dir != 'fabric-26.4.1'
+        run: cp fabric-26.4.1/src/main/java/cs/Settings.java ${{ matrix.dir }}/src/main/java/cs/
       - run: gradle build
         working-directory: ${{ matrix.dir }}
       - uses: actions/upload-artifact@v4

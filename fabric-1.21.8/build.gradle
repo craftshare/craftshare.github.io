@@ -6,4 +6,5 @@ dependencies {
   modImplementation 'net.fabricmc:fabric-loader:0.17.2'
   modCompileOnly('com.terraformersmc:modmenu:15.0.0') { transitive = false }
 }
-java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+base { archivesName = 'craftshare-fabric-1.21.8' }

@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 
 public class Dash extends Screen {
   record Row(String left,String right,Runnable go){}
-  record Spot(int x,int y,int w,String t,boolean on){}
+  record Spot(int x,int y,int w,String t,boolean on,Button b){}
   private static final String[] TABS={"Console","Files","Mods","Settings","Gamerules"};
   private final Screen back; private final List<Spot> spots=new ArrayList<>(); private List<Row> rows=List.of();
   private final Map<String,String> values=new HashMap<>();
@@ -23,7 +23,7 @@ public class Dash extends Screen {
   private int wide(){return width-left()*2;}
   private int fit(){return Math.max(1,(height-112)/18);}
   private void spot(int x,int y,int w,String t,boolean on,Runnable r){
-    addRenderableWidget(Ui.button(t,x,y,w,r));spots.add(new Spot(x,y,w,t,on));
+    spots.add(new Spot(x,y,w,t,on,addRenderableWidget(Ui.button(t,x,y,w,r))));
   }
   private void redo(){rebuildWidgets();}
   private void show(int n){tab=n;off=0;open=null;apply=null;armed="";typed="";note="";redo();}
@@ -185,13 +185,13 @@ public class Dash extends Screen {
       if(changed)redo();
     }
   }
-  @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float a){
+  @Override public void extractRenderState(GuiGraphicsExtractor g){
     int x=left(),w=wide();
     g.fill(x-6,4,x+w+6,height-2,0xF0181A20);
-    super.extractRenderState(g,mx,my,a);
+    super.extractRenderState(g);
     g.text(font,"Server dashboard",x,9,0xFFFFFFFF,false);
     for(var s:spots){
-      boolean over=mx>=s.x()&&mx<s.x()+s.w()&&my>=s.y()&&my<s.y()+20;
+      boolean over=s.b().isHovered();
       int h=s.y()>=46&&s.y()<height-50?17:20;
       g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+20,0xFF181A20);
       g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+h,s.on()?0xFF3B6FD4:over?0xFF363C4A:0xFF262A33);

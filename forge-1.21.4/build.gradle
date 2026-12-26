@@ -3,3 +3,4 @@ minecraft { mappings channel: 'official', version: '1.21.4'; reobf = false }
 dependencies { minecraft 'net.minecraftforge:forge:1.21.4-54.1.0' }
 jar { manifest { attributes 'MixinConfigs': 'craftshare.mixins.json' } }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+base { archivesName = 'craftshare-forge-1.21.4' }

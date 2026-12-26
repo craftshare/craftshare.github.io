@@ -5,3 +5,4 @@ neoForge {
   mods { craftshare { sourceSet sourceSets.main } }
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+base { archivesName = 'craftshare-neoforge-1.21.4' }
