@@ -38,6 +38,19 @@ public class Host {
     new Thread(()->{try{stop();}catch(Exception e){e.printStackTrace();}}).start();
     return true;
   }
+  static volatile String request;
+  static volatile boolean stopped, expired;
+  static Thread log; static Screen home; static List<String> cmd2;
+  static void launch() throws Exception {
+    ready=false;
+    var run=new ArrayList<String>();run.add(cmd2.get(0));run.addAll(Perf.flags());run.addAll(cmd2.subList(2,cmd2.size()));
+    proc=new ProcessBuilder(run).directory(dir.toFile()).redirectErrorStream(true).start();
+    var out=proc.inputReader();
+    log=new Thread(()->out.lines().forEach(x->{add(x);System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
+    log.start();
+    while(!ready&&proc.isAlive())Thread.sleep(500);
+    if(!ready)throw new IOException("Server failed to start; open the console");
+  }
   static void whitelist() throws Exception {
     var u=Minecraft.getInstance().getUser();String id=u.getProfileId().toString();
     Path f=dir.resolve("whitelist.json");
@@ -51,7 +64,7 @@ public class Host {
   static volatile boolean closing, hosting, hooked;
   public static boolean trusted(String host){return DOMAIN.equalsIgnoreCase(host);}
   public static synchronized void join(Screen parent,String domain,ServerData data){
-    if(busy)return; busy=true; entry=data; quitting=false; last="Connecting..."; Ui.open(new Ui.Status(parent));
+    if(busy)return; busy=true; home=parent; entry=data; quitting=false; last="Connecting..."; Ui.open(new Ui.Status(parent));
     Thread t=new Thread(()->{try{run(parent);}catch(Exception e){e.printStackTrace();status("Error: "+e.getMessage());Ui.open(new Ui.Status(parent));}finally{if(proc!=null)proc.destroy();hosting=false;busy=false;if(quitting&&!last.startsWith("Error"))Minecraft.getInstance().execute(Minecraft.getInstance()::stop);}},"craftshare");
     t.setDaemon(true);t.start();
     if(!hooked){hooked=true;Runtime.getRuntime().addShutdownHook(new Thread(()->{try{if(hosting){stop();Thread w=worker;if(w!=null)w.join();}}catch(Exception e){e.printStackTrace();}}));}
@@ -98,7 +111,7 @@ public class Host {
     if(res.statusCode()>=300)throw new IOException("Download failed "+u);
   }
   static synchronized boolean writeLock() throws Exception {
-    var lock=new JsonObject();lock.addProperty("address",address);lock.addProperty("closing",closing);lock.addProperty("time",System.currentTimeMillis()/1000);
+    var lock=new JsonObject();lock.addProperty("address",address);lock.addProperty("closing",closing);lock.addProperty("time",expired?0:System.currentTimeMillis()/1000);lock.addProperty("stopped",stopped);
     var body=new JsonObject();body.addProperty("message","lock");
     body.addProperty("content",Base64.getEncoder().encodeToString(lock.toString().getBytes()));
     if(sha!=null)body.addProperty("sha",sha);
@@ -118,8 +131,9 @@ public class Host {
   static void run(Screen parent) throws Exception {
     login();
     repo=json("https://"+DOMAIN+"/craftshare.json").getAsJsonObject().get("repo").getAsString();
+    if(!Admin.exists()){Ui.open(new Ui.Create(parent));return;}
     while(true){
-      proc=null;ready=false;closing=false;address="";
+      proc=null;ready=false;closing=false;stopped=false;expired=false;address="";
       var l=readLock();
       if(l!=null&&System.currentTimeMillis()/1000-l.get("time").getAsLong()<180){
         String a=l.get("address").getAsString();
@@ -129,7 +143,7 @@ public class Host {
         watch();
         Thread.sleep(3000);
         var after=readLock();
-        if(after==null||after.get("closing").getAsBoolean())continue; // host left: take over
+        if(after==null||(after.get("closing").getAsBoolean()&&!(after.has("stopped")&&after.get("stopped").getAsBoolean())))continue; // host left: take over
         return;
       }
       if(!writeLock()){Thread.sleep(5000);continue;}
@@ -142,10 +156,19 @@ public class Host {
   }
   // returns once we have been in a world and then left, or never got in within 2 minutes
   static void watch() throws Exception {
-    boolean joined=false;int gone=0,waited=0;
+    boolean joined=false;int gone=0,waited=0,tick=0;
     while(!quitting&&gone<5&&(joined||waited++<120)&&(proc==null||proc.isAlive())){
       Thread.sleep(1000);
       if(Minecraft.getInstance().getConnection()!=null){joined=true;gone=0;}else if(joined)gone++;
+      if(proc==null)continue;
+      if(++tick%10==0&&request==null)Admin.poll();
+      String r=request;request=null;
+      if("stop".equals(r)){stopped=true;return;}
+      if("restart".equals(r)){
+        status("Restarting...");stop();proc.waitFor();log.join();
+        String addr=Files.readString(BASE.resolve("local"));
+        launch();closing=false;writeLock();connect(home,addr);joined=false;gone=0;waited=0;
+      }
     }
   }
   static JsonObject release() throws Exception {return json(API+repo+"/releases/tags/state").getAsJsonObject();}
@@ -263,17 +286,14 @@ public class Host {
       }
     }else{cmd.add("-jar");cmd.add(loader.equals("quilt")?"quilt-server-launch.jar":"cs-server.jar");}
     cmd.add("nogui");
-    proc=new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
-    var out=proc.inputReader();
-    Thread log=new Thread(()->out.lines().forEach(x->{add(x);System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
-    log.start();
-    while(!ready&&proc.isAlive())Thread.sleep(500);
-    if(!ready)throw new IOException("Server failed to start; see the log");
+    cmd2=cmd;request=null;
+    launch();
     String port="25565";
     for(var x:Files.readAllLines(dir.resolve("server.properties")))if(x.startsWith("server-port="))port=x.substring(12).trim();
     Process bore=tunnel(port);
     try{
       writeLock();
+      Files.writeString(BASE.resolve("local"),"localhost:"+port);
       if(!quitting){connect(parent,"localhost:"+port);watch();}
       status("Saving world, please wait...");if(!quitting)Ui.open(new Ui.Status(parent));
       stop();proc.waitFor();log.join();
@@ -282,6 +302,7 @@ public class Host {
     Files.writeString(BASE.resolve("dirty"),"");
     save();
     Files.delete(BASE.resolve("dirty"));
+    if(stopped){expired=true;writeLock();status("Server stopped and saved.");return;}
     var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
     synchronized(Host.class){del.addProperty("sha",sha);}
     text(req(API+repo+"/contents/lock.json").method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());

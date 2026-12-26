@@ -1,1 +1,1 @@
-{"required":true,"package":"cs.mixin","compatibilityLevel":"JAVA_25","client":["ConnectMixin","QuitMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"cs.mixin","compatibilityLevel":"JAVA_25","client":["ConnectMixin","QuitMixin","MultiplayerMixin"],"injectors":{"defaultRequire":1}}

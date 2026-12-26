@@ -1,0 +1,89 @@
+package cs;
+import com.google.gson.*;
+import net.minecraft.client.Minecraft;
+import java.io.*;
+import java.net.http.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+
+public class Admin {
+  static Path file(String n){return Host.BASE.resolve("server").resolve(n);}
+  static boolean op(){
+    try{
+      Path f=file("ops.json");
+      var l=Files.exists(f)?JsonParser.parseString(Files.readString(f)).getAsJsonArray():new JsonArray();
+      if(l.isEmpty())return Host.hosting; // no ops yet: the host is in charge
+      String id=Minecraft.getInstance().getUser().getProfileId().toString();
+      for(var e:l)if(e.getAsJsonObject().get("uuid").getAsString().equals(id))return true;
+    }catch(Exception e){e.printStackTrace();}
+    return false;
+  }
+  static void power(String action){
+    if(Host.hosting){Host.request=action;return;}
+    new Thread(()->{try{
+      if(Host.repo==null)throw new IOException("Join the server first");
+      var body=new JsonObject();body.addProperty("message",action);
+      body.addProperty("content",Base64.getEncoder().encodeToString(action.getBytes()));
+      Host.text(Host.req(Host.API+Host.repo+"/contents/request.json").PUT(HttpRequest.BodyPublishers.ofString(body.toString())).build());
+      Host.add("Asked the host to "+action);
+    }catch(Exception e){Host.add("Failed: "+e.getMessage());}}).start();
+  }
+  // host side: pick up a stop or restart asked for by another player
+  static void poll(){
+    try{
+      var o=Host.json(Host.API+Host.repo+"/contents/request.json").getAsJsonObject();
+      String a=new String(Base64.getMimeDecoder().decode(o.get("content").getAsString()));
+      var del=new JsonObject();del.addProperty("message","done");del.addProperty("sha",o.get("sha").getAsString());
+      Host.text(Host.req(Host.API+Host.repo+"/contents/request.json").method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
+      Host.request=a;
+    }catch(Exception none){}
+  }
+  static void addJar(Path jar){
+    try{
+      if(!Host.hosting||!op()||!jar.toString().endsWith(".jar")){Host.add("Only an OP who is hosting can add .jar files");return;}
+      String t=JsonParser.parseString(Files.readString(file("craftshare-server.json"))).getAsJsonObject().get("loader").getAsString();
+      Path d=file(List.of("paper","purpur","spigot","bukkit").contains(t)?"plugins":"mods");
+      Files.createDirectories(d);Files.copy(jar,d.resolve(jar.getFileName()),StandardCopyOption.REPLACE_EXISTING);
+      Host.add("Added "+jar.getFileName()+". Press Restart to load it.");
+    }catch(Exception e){Host.add("Failed: "+e.getMessage());}
+  }
+  static void wipe(String name){
+    try{
+      if(!Host.hosting||!op()){Host.add("Only an OP who is hosting can delete player data");return;}
+      var c=Minecraft.getInstance().getConnection();
+      if(c!=null)for(var p:c.getOnlinePlayers())if(p.getProfile().name().equalsIgnoreCase(name)){Host.add("That player must be offline");return;}
+      String id=null;
+      for(var e:JsonParser.parseString(Files.readString(file("usercache.json"))).getAsJsonArray())
+        if(e.getAsJsonObject().get("name").getAsString().equalsIgnoreCase(name))id=e.getAsJsonObject().get("uuid").getAsString();
+      if(id==null){Host.add("Unknown player");return;}
+      String u=id;int n=0;
+      try(var w=Files.walk(Host.BASE.resolve("server"))){
+        for(Path p:w.filter(x->x.getFileName().toString().matches(u+"\\.(dat|dat_old|json)")).toList()){Files.delete(p);n++;}
+      }
+      Host.add("Deleted "+n+" files for "+name);
+    }catch(Exception e){Host.add("Failed: "+e.getMessage());}
+  }
+  static boolean exists() throws Exception {
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/state").build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()==404)return false;
+    if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
+    var rel=JsonParser.parseString(r.body()).getAsJsonObject();
+    return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
+  }
+  static void create(String loader,int ram) throws Exception {
+    if(exists())throw new IOException("A server already exists");
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases/tags/state").build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()==404)Host.text(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString("{\"tag_name\":\"state\",\"name\":\"Server\"}")).build());
+    var u=Minecraft.getInstance().getUser();
+    Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
+    try(var out=new ZipOutputStream(Files.newOutputStream(z))){
+      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+"}",
+          "eula.txt","eula=true\n","server.properties","motd=Our server\n",
+          "ops.json","[{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\",\"level\":4}]").entrySet()){
+        out.putNextEntry(new ZipEntry(f.getKey()));out.write(f.getValue().getBytes());
+      }
+    }
+    Host.upload(Host.release().get("id").getAsString(),"server-"+System.currentTimeMillis()+".zip",z);
+  }
+}
