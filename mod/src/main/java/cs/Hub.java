@@ -83,7 +83,7 @@ public class Hub extends Screen {
     }
     class Slider extends AbstractSliderButton {
       final String rule;final int max;
-      Slider(String rule,int max,int y){super(width/2-150,y,240,20,Component.literal(rule),0);this.rule=rule;this.max=max;updateMessage();}
+          Slider(String rule,int max,int y){super(Rules.this.width/2-150,y,240,20,Component.literal(rule),0);this.rule=rule;this.max=max;updateMessage();}
       int number(){return (int)Math.round(value*max);}
       @Override protected void updateMessage(){if(rule!=null)setMessage(Component.literal(rule+": "+number()));}
       @Override protected void applyValue(){}
