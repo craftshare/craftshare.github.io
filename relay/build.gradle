@@ -1,0 +1,17 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+dependencies {
+  def v = '4.2.20.Final'
+  implementation "io.netty:netty-codec-native-quic:$v"
+  ['linux-x86_64','linux-aarch_64','windows-x86_64','osx-x86_64','osx-aarch_64'].each {
+    runtimeOnly "io.netty:netty-codec-native-quic:$v:$it"
+  }
+}
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+jar {
+  archiveFileName = 'relay.jar'
+  duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+  manifest { attributes 'Main-Class': 'Relay' }
+  from { configurations.runtimeClasspath.collect { zipTree(it) } }
+  exclude 'module-info.class', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+}

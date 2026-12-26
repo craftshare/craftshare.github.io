@@ -29,6 +29,11 @@ jobs:
       - name: Share the one Settings.java
         if: matrix.dir != 'fabric-26.4.1'
         run: cp fabric-26.4.1/src/main/java/cs/Settings.java ${{ matrix.dir }}/src/main/java/cs/
+      - name: Build the relay and pack it into the mod
+        run: |
+          gradle -p relay jar
+          mkdir -p ${{ matrix.dir }}/src/main/resources
+          cp relay/build/libs/relay.jar ${{ matrix.dir }}/src/main/resources/craftshare-relay.bin
       - run: gradle build
         working-directory: ${{ matrix.dir }}
       - uses: actions/upload-artifact@v4

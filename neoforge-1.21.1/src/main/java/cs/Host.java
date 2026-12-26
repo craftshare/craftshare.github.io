@@ -206,9 +206,12 @@ public class Host {
   static final int N=32;
   static List<List<Path>> buckets() throws IOException {
     var out=new ArrayList<List<Path>>();for(int i=0;i<N;i++)out.add(new ArrayList<>());
+    // Paper and Purpur rebuild these folders from the server jar, so never transfer them
+    Path cfg=dir.resolve("craftshare-server.json");
+    boolean paper=Files.exists(cfg)&&Files.readString(cfg).matches("(?s).*\"loader\"\\s*:\\s*\"(paper|purpur)\".*");
     try(var w=Files.walk(dir)){
       w.filter(Files::isRegularFile).sorted(Comparator.comparing(Host::name)).forEach(p->{
-        String n=name(p);if(!n.startsWith("logs/")&&!n.endsWith("session.lock"))out.get(Math.floorMod(n.hashCode(),N)).add(p);});
+        String n=name(p);if(!n.startsWith("logs/")&&!n.endsWith("session.lock")&&!(paper&&n.matches("(cache|libraries|versions|plugins/\\.paper-remapped)/.*")))out.get(Math.floorMod(n.hashCode(),N)).add(p);});
     }
     return out;
   }
@@ -273,21 +276,18 @@ public class Host {
     Files.writeString(tmp,man.toString());upload(id,m,tmp);
     for(var a:assets(release(),""))if(!keep.contains(a.get("name").getAsString()))text(req(API+repo+"/releases/assets/"+a.get("id").getAsString()).DELETE().build());
   }
+  // relay.jar ships inside the mod: it shares the local port through e4mc, so it works with Purpur too
   static Process tunnel(String port) throws Exception {
-    String os=System.getProperty("os.name"), arm=System.getProperty("os.arch").equals("aarch64")?"aarch64":"x86_64";
-    String target=os.startsWith("Windows")?"x86_64-pc-windows-msvc.zip":os.startsWith("Mac")?arm+"-apple-darwin.tar.gz":arm+"-unknown-linux-musl.tar.gz";
-    Path t=BASE.resolve("bore");Files.createDirectories(t);
-    Path exe=t.resolve(os.startsWith("Windows")?"bore.exe":"bore");
-    if(!Files.exists(exe)){
-      download("https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-"+target,t.resolve(target));
-      exec(t,"tar","-xf",target);
+    Path jar=BASE.resolve("relay.jar");
+    try(var in=Host.class.getResourceAsStream("/craftshare-relay.bin")){
+      if(in==null)throw new IOException("This build has no relay inside");
+      Files.copy(in,jar,StandardCopyOption.REPLACE_EXISTING);
     }
-    var p=new ProcessBuilder(exe.toString(),"local",port,"--to","bore.pub").redirectErrorStream(true).start();
+    var p=new ProcessBuilder(java(),"-Xmx128m","-jar",jar.toString(),port).redirectErrorStream(true).start();
     var out=p.inputReader();var found=new java.util.concurrent.CompletableFuture<String>();
-    var pat=java.util.regex.Pattern.compile("bore\\.pub:(\\d+)");
-    Thread r=new Thread(()->out.lines().forEach(x->{var m=pat.matcher(x);if(m.find())found.complete(m.group());}));
+    Thread r=new Thread(()->out.lines().forEach(x->{add("[relay] "+x);System.out.println("[relay] "+x);if(x.startsWith("Domain assigned: "))found.complete(x.substring(17).trim());}));
     r.setDaemon(true);r.start();
-    try{address=found.get(30,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception e){p.destroy();throw new IOException("Tunnel failed");}
+    try{address=found.get(30,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception e){p.destroy();throw new IOException("Relay failed; open the console");}
     return p;
   }
   static void host(Screen parent) throws Exception {
