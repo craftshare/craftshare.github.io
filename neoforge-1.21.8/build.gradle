@@ -1,0 +1,7 @@
+plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.107' }
+neoForge {
+  version = '21.8.47'
+  runs { client { client() } }
+  mods { craftshare { sourceSet sourceSets.main } }
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }

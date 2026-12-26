@@ -17,8 +17,8 @@ import java.util.zip.*;
 public class Host {
   public static volatile boolean bypass, busy;
   static final String V="26.4.1", API=Net.SERVICE+"/gh";
-  static final HttpClient HTTP=HttpClient.newHttpClient();
-  static final HttpClient FOLLOW=HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+  static final HttpClient HTTP=HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(15)).build();
+  static final HttpClient FOLLOW=HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build();
   static String repo, sha; static ServerData entry;
   static Process proc; static Path dir; static volatile boolean ready;
 
@@ -85,12 +85,19 @@ public class Host {
     mc.execute(()->{bypass=true;ConnectScreen.startConnecting(parent,mc,ServerAddress.parseString(addr),new ServerData("CraftShare",addr,ServerData.Type.OTHER),false,null);bypass=false;});
   }
   static HttpRequest.Builder req(String url){
-    var b=HttpRequest.newBuilder(URI.create(url)).header("User-Agent","CraftShare/0.1 (github.com)");
+    var b=HttpRequest.newBuilder(URI.create(url)).header("User-Agent","CraftShare/0.1 (github.com)").timeout(java.time.Duration.ofMinutes(10));
     if(url.startsWith(Net.SERVICE))b.header("Authorization","Bearer "+token).header("X-Server",server);
     return b;
   }
+  static <T> HttpResponse<T> send(HttpRequest r,HttpResponse.BodyHandler<T> h) throws Exception {
+    for(int i=1;;i++){
+      try{var res=FOLLOW.send(r,h);if(res.statusCode()==401)token=null;if(res.statusCode()<500||i>=4)return res;}
+      catch(IOException e){if(i>=4)throw e;}
+      Thread.sleep(2000L*i);
+    }
+  }
   static String text(HttpRequest r) throws Exception {
-    var res=FOLLOW.send(r,BodyHandlers.ofString());
+    var res=send(r,BodyHandlers.ofString());
     if(res.statusCode()>=300)throw new IOException("HTTP "+res.statusCode()+" "+r.uri());
     return res.body();
   }
@@ -98,7 +105,7 @@ public class Host {
   static JsonElement json(String u) throws Exception {return JsonParser.parseString(get(u));}
   static void download(String u,Path to) throws Exception {
     Files.deleteIfExists(to);
-    var res=FOLLOW.send(req(u).build(),BodyHandlers.ofFile(to));
+    var res=send(req(u).build(),BodyHandlers.ofFile(to));
     if(res.statusCode()>=300)throw new IOException("Download failed "+u);
   }
   static synchronized boolean writeLock() throws Exception {
@@ -139,10 +146,10 @@ public class Host {
       }
       if(!writeLock()){Thread.sleep(5000);continue;}
       hosting=true;
-      Thread beat=new Thread(()->{while(true){try{Thread.sleep(45000);if(!writeLock())status("Lost lock");}catch(InterruptedException e){return;}catch(Exception e){e.printStackTrace();}}});
+      Thread beat=new Thread(()->{while(true){try{Thread.sleep(45000);if(!writeLock()){var cur=readLock();if(cur==null||cur.get("address").getAsString().equals(address)){if(!writeLock())status("Lost lock");}else status("Lost lock");}}catch(InterruptedException e){return;}catch(Exception e){e.printStackTrace();}}});
       beat.setDaemon(true);beat.start();
       try{host(parent);}catch(Exception e){
-        if(!ready){beat.interrupt();beat.join();var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
+        {beat.interrupt();beat.join();var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
           text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());}
         throw e;}finally{beat.interrupt();beat.join();}
       return;
@@ -168,7 +175,7 @@ public class Host {
   static JsonObject release() throws Exception {return json(API+repo+"/releases/tags/"+server).getAsJsonObject();}
   static List<JsonObject> assets(JsonObject rel,String prefix){
     var l=new ArrayList<JsonObject>();
-    for(var a:rel.getAsJsonArray("assets"))if(a.getAsJsonObject().get("name").getAsString().startsWith(prefix))l.add(a.getAsJsonObject());
+    for(var a:rel.getAsJsonArray("assets"))if((!a.getAsJsonObject().has("state")||a.getAsJsonObject().get("state").getAsString().equals("uploaded"))&&a.getAsJsonObject().get("name").getAsString().startsWith(prefix))l.add(a.getAsJsonObject());
     l.sort(Comparator.comparing((JsonObject a)->a.get("created_at").getAsString()).reversed());
     return l;
   }
@@ -240,6 +247,8 @@ public class Host {
       try(var out=new ZipOutputStream(Files.newOutputStream(tmp))){
         for(Path p:files){out.putNextEntry(new ZipEntry(name(p)));Files.copy(p,out);}
       }
+      for(var a:release().getAsJsonArray("assets")){var o=a.getAsJsonObject();
+        if(o.get("name").getAsString().equals(n))text(req(API+repo+"/releases/assets/"+o.get("id").getAsString()).DELETE().build());}
       upload(id,n,tmp);
     }
     String m="m-"+System.currentTimeMillis()+".json";keep.add(m);
@@ -268,6 +277,8 @@ public class Host {
     sync();
     var s=JsonParser.parseString(Files.readString(dir.resolve("craftshare-server.json"))).getAsJsonObject();
     String loader=s.get("loader").getAsString();
+    String made=s.has("version")?s.get("version").getAsString():"26.4.1";
+    if(!made.equals(V))throw new IOException("This server needs Minecraft "+made);
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
     status("Starting server...");
     whitelist();
@@ -283,19 +294,20 @@ public class Host {
     cmd.add("nogui");
     cmd2=cmd;request=null;
     launch();
+    Files.writeString(BASE.resolve("dirty"),"");
     String port="25565";
     for(var x:Files.readAllLines(dir.resolve("server.properties")))if(x.startsWith("server-port="))port=x.substring(12).trim();
     Process bore=tunnel(port);
     try{
       writeLock();
       Files.writeString(BASE.resolve("local"),"localhost:"+port);
-      if(!quitting){connect(parent,"localhost:"+port);watch();}
+      if(!quitting)try{connect(parent,"localhost:"+port);watch();}catch(Exception e){e.printStackTrace();status("Problem while hosting, saving: "+e.getMessage());}
       status("Saving world, please wait...");if(!quitting)Ui.open(new Ui.Status(parent));
       stop();proc.waitFor();log.join();
     }finally{bore.destroy();}
     status("Saving...");
     Files.writeString(BASE.resolve("dirty"),"");
-    save();
+    for(int i=1;;i++){try{save();break;}catch(IOException e){if(i>=3)throw e;status("Save failed, retrying...");Thread.sleep(5000L*i);}}
     Files.delete(BASE.resolve("dirty"));
     if(stopped){expired=true;writeLock();status("Server stopped and saved.");return;}
     var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);

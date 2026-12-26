@@ -80,7 +80,7 @@ public class Admin {
     var u=Minecraft.getInstance().getUser();
     Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
     try(var out=new ZipOutputStream(Files.newOutputStream(z))){
-      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+"}",
+      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+",\"version\":\""+Host.V+"\"}",
           "eula.txt","eula=true\n","server.properties","motd=Our server\n",
           "ops.json","[{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\",\"level\":4}]").entrySet()){
         out.putNextEntry(new ZipEntry(f.getKey()));out.write(f.getValue().getBytes());

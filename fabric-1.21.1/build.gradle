@@ -1,0 +1,9 @@
+plugins { id 'net.fabricmc.fabric-loom-remap' version '1.19-SNAPSHOT' }
+repositories { maven { url = 'https://maven.terraformersmc.com/releases/' } }
+dependencies {
+  minecraft 'com.mojang:minecraft:1.21.1'
+  mappings loom.officialMojangMappings()
+  modImplementation 'net.fabricmc:fabric-loader:0.17.2'
+  modCompileOnly('com.terraformersmc:modmenu:11.0.3') { transitive = false }
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }

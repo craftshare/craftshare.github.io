@@ -1,0 +1,30 @@
+name: Build all
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { dir: mod, java: 25, gradle: 'current' }
+          - { dir: fabric-1.21.1, java: 21, gradle: 'current' }
+          - { dir: fabric-1.21.4, java: 21, gradle: 'current' }
+          - { dir: fabric-1.21.8, java: 21, gradle: 'current' }
+          - { dir: neoforge-1.21.1, java: 21, gradle: 'current' }
+          - { dir: neoforge-1.21.4, java: 21, gradle: 'current' }
+          - { dir: neoforge-1.21.8, java: 21, gradle: 'current' }
+          - { dir: forge-1.21.1, java: 21, gradle: '8.12.1' }
+          - { dir: forge-1.21.4, java: 21, gradle: '8.12.1' }
+          - { dir: forge-1.21.8, java: 21, gradle: '8.12.1' }
+    name: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '${{ matrix.java }}' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '${{ matrix.gradle }}' }
+      - run: gradle build
+        working-directory: ${{ matrix.dir }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'craftshare-${{ matrix.dir }}', path: '${{ matrix.dir }}/build/libs/*.jar' }

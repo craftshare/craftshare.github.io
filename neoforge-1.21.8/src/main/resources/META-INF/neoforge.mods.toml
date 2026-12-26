@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="craftshare"
+version="0.14.0"
+displayName="CraftShare"
+[[mixins]]
+config="craftshare.mixins.json"
+[[dependencies.craftshare]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.8]"
+side="CLIENT"

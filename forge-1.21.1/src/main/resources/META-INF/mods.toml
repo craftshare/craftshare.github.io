@@ -1,0 +1,13 @@
+modLoader="javafml"
+loaderVersion="[52,)"
+license="All Rights Reserved"
+clientSideOnly=true
+[[mods]]
+modId="craftshare"
+version="0.14.0"
+displayName="CraftShare"
+[[dependencies.craftshare]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.21.1]"
+side="CLIENT"

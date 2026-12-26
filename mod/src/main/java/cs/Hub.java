@@ -1,51 +1,76 @@
 package cs;
 import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class Hub extends Screen {
-  private final Screen back; private Button pencil; private int selected=-1, edit;
-  private final java.util.List<Button> rows=new java.util.ArrayList<>();
-  private volatile java.util.List<String[]> servers=java.util.List.of(); private volatile boolean dirty, started; private volatile String note="Loading...";
+  private final Screen back; private int selected=-1,off;
+  private volatile java.util.List<String[]> servers=java.util.List.of(); private volatile boolean dirty; private boolean started; private volatile String note="Loading...";
   public Hub(Screen back){super(Component.literal("CraftShare"));this.back=back;}
   private void load(){
+    note="Loading...";
     new Thread(()->{try{
-      Host.login();Host.repo="";
+      Host.token=Net.login();
       var out=new java.util.ArrayList<String[]>();
-      for(var e:Host.json(Host.API+"/releases?per_page=50").getAsJsonArray()){
+      for(var e:Host.json(Host.API+"/releases?per_page=100").getAsJsonArray()){
         var o=e.getAsJsonObject();String tag=o.get("tag_name").getAsString();
-        if(tag.startsWith("state"))out.add(new String[]{tag,o.get("name").isJsonNull()?tag:o.get("name").getAsString()});
+        if(tag.startsWith("state"))out.add(new String[]{tag,o.get("name").isJsonNull()?tag:o.get("name").getAsString(),"Checking..."});
       }
-      servers=out;note=out.isEmpty()?"No servers yet. Press Create Server":"";
-    }catch(Exception e){note="Error: "+e.getMessage();}dirty=true;}).start();
+      servers=out;note=out.isEmpty()?"No servers yet. Press Create Server":"";dirty=true;
+      for(var sv:out){sv[2]=state(sv[0]);}
+    }catch(Exception e){note="Error: "+e.getMessage();}dirty=true;},"craftshare-list").start();
   }
-  private boolean pick(int i){
-    if(Host.select(servers.get(i)[0]))return true;
-    note="Stop your current server first";dirty=true;return false;
+  private static String state(String tag){
+    try{
+      var r=Host.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(Host.API+"/contents/lock"+(tag.equals("state")?"":"-"+tag)+".json"))
+        .header("Authorization","Bearer "+Host.token).header("X-Server",tag).timeout(java.time.Duration.ofSeconds(20)).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+      if(r.statusCode()==404)return "Offline. Join to start it";
+      var o=com.google.gson.JsonParser.parseString(r.body()).getAsJsonObject();
+      var l=com.google.gson.JsonParser.parseString(new String(java.util.Base64.getMimeDecoder().decode(o.get("content").getAsString()))).getAsJsonObject();
+      return System.currentTimeMillis()/1000-l.get("time").getAsLong()<180?"Online":"Offline. Join to start it";
+    }catch(Exception e){return "Status unknown";}
   }
   private void go(Screen s){minecraft.gui.setScreen(s);}
   static Button tip(Button b,String t){b.setTooltip(Tooltip.create(Component.literal(t)));return b;}
+  private int fit(){return Math.max(1,(height-96)/36);}
+  private boolean pick(){
+    if(selected<0||selected>=servers.size())return false;
+    if(Host.select(servers.get(selected)[0]))return true;
+    note="Stop your current server first";return false;
+  }
+  private void join(){if(pick())Host.join(this,Host.DOMAIN,null);}
   @Override protected void init(){
-    int x=width/2-155,y=height-52;
-    addRenderableWidget(new StringWidget(width/2-60,12,120,10,Component.literal("CraftShare servers"),font));
     if(!started){started=true;load();}
-    rows.clear();var list=servers;
-    for(int i=0;i<list.size()&&40+i*22<height-76;i++){int n=i;
-      rows.add(addRenderableWidget(Ui.button((selected==n?"> ":"")+list.get(n)[1],x,40+n*22,290,()->{selected=n;rebuildWidgets();})));}
-    addRenderableWidget(new StringWidget(x,height-66,310,10,Component.literal(note),font));
-    pencil=addRenderableWidget(tip(Ui.button("\u270e",-100,40,20,()->{if(pick(edit))Web.open(this);}),"Edit this server"));
-    Button join=addRenderableWidget(Ui.button("Join Server",x,y,152,()->{if(pick(selected))Host.join(this,Host.DOMAIN,null);}));
-    join.active=selected>=0&&selected<rows.size();
-    addRenderableWidget(tip(Ui.button("Create Server",x+158,y,152,()->go(new Ui.Create(this))),"Make a new server"));
-    addRenderableWidget(tip(Ui.button("Settings",x,y+24,152,()->go(new Options(this))),"CraftShare settings and install guide"));
-    addRenderableWidget(Ui.button("Back",x+158,y+24,152,this::onClose));
+    off=Math.max(0,Math.min(off,servers.size()-fit()));
+    for(int i=off;i<Math.min(servers.size(),off+fit());i++){int n=i;
+      addRenderableWidget(Button.builder(Component.literal(servers.get(i)[1]),b->{if(selected==n)join();else{selected=n;rebuildWidgets();}}).bounds(width/2-152,32+(i-off)*36,304,36).build());}
+    int x=width/2-154,y=height-52;
+    Button j=addRenderableWidget(Ui.button("Join Server",x,y,100,this::join));
+    Button d=addRenderableWidget(Ui.button("Dashboard",x+104,y,100,()->{if(pick())go(new Dash(this));}));
+    j.active=d.active=selected>=0&&selected<servers.size();
+    addRenderableWidget(Ui.button("Create Server",x+208,y,100,()->go(new Ui.Create(this))));
+    addRenderableWidget(Ui.button("Settings",x,y+24,100,()->go(new Options(this))));
+    addRenderableWidget(Ui.button("Refresh",x+104,y+24,100,()->{selected=-1;load();rebuildWidgets();}));
+    addRenderableWidget(Ui.button("Back",x+208,y+24,100,this::onClose));
   }
-  @Override public void tick(){
-    if(dirty){dirty=false;rebuildWidgets();return;}
-    if(!pencil.isHovered()){edit=selected;for(int i=0;i<rows.size();i++)if(rows.get(i).isHovered())edit=i;}
-    boolean show=edit>=0&&edit<rows.size();
-    pencil.setX(show?width/2+135:-100);if(show)pencil.setY(40+edit*22);
+  @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float a){
+    super.extractRenderState(g,mx,my,a);
+    g.text(font,"CraftShare Servers",width/2-font.width("CraftShare Servers")/2,12,0xFFFFFFFF,true);
+    var list=servers;
+    for(int i=off;i<Math.min(list.size(),off+fit());i++){
+      var sv=list.get(i);int x=width/2-152,y=32+(i-off)*36;
+      if(i==selected)g.fill(x-1,y-1,x+305,y+37,0xFFFFFFFF);
+      g.fill(x,y,x+304,y+36,0xFF000000);
+      g.fill(x+2,y+2,x+34,y+34,0xFF4E7A35);
+      g.text(font,sv[1].isEmpty()?"?":sv[1].substring(0,1).toUpperCase(),x+15,y+14,0xFFFFFFFF,true);
+      g.text(font,font.plainSubstrByWidth(sv[1],260),x+38,y+4,0xFFFFFFFF,false);
+      g.text(font,sv[2],x+38,y+17,sv[2].equals("Online")?0xFF55FF55:0xFF808080,false);
+    }
+    g.text(font,note,width/2-font.width(note)/2,height-64,0xFFAAAAAA,false);
   }
+  @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){off=Math.max(0,off-(int)Math.signum(sy));rebuildWidgets();return true;}
+  @Override public void tick(){if(dirty){dirty=false;rebuildWidgets();}}
   @Override public void onClose(){go(back);}
 
   static class Options extends Screen {
