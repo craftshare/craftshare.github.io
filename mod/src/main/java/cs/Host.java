@@ -22,15 +22,37 @@ public class Host {
   static String repo, sha; static ServerData entry;
   static Process proc; static Path dir; static volatile boolean ready;
 
-  // EDIT THESE TWO, then build
-  static final String DOMAIN="craftshare.github.io", CLIENT_ID="Iv23ligiCOMugf6vtd8S";
+  static final String DOMAIN=Settings.DOMAIN, CLIENT_ID=Settings.CLIENT_ID;
+  static volatile boolean quitting;
+  static volatile String last="Connecting...";
+  private static final ArrayDeque<String> LOG=new ArrayDeque<>();
+  static synchronized void add(String x){LOG.add(x);if(LOG.size()>200)LOG.remove();}
+  static synchronized List<String> lines(){return new ArrayList<>(LOG);}
+  static void command(String c){
+    if(proc==null||!proc.isAlive()){add("Only the current host can use the console.");return;}
+    try{var o=proc.getOutputStream();o.write((c+"\n").getBytes());o.flush();add("> "+c);}catch(IOException e){add(e.getMessage());}
+  }
+  public static boolean holdQuit(){
+    if(!hosting||quitting)return false; // a second Quit click after an error exits
+    quitting=true;Ui.open(new Ui.Status(null));status("Saving and stopping the server...");
+    new Thread(()->{try{stop();}catch(Exception e){e.printStackTrace();}}).start();
+    return true;
+  }
+  static void whitelist() throws Exception {
+    var u=Minecraft.getInstance().getUser();String id=u.getProfileId().toString();
+    Path f=dir.resolve("whitelist.json");
+    var list=Files.exists(f)?JsonParser.parseString(Files.readString(f)).getAsJsonArray():new JsonArray();
+    for(var e:list)if(e.getAsJsonObject().get("uuid").getAsString().equals(id))return;
+    var me=new JsonObject();me.addProperty("uuid",id);me.addProperty("name",u.getName());list.add(me);
+    Files.writeString(f,list.toString());
+  }
   static final Path TOKEN=Path.of("config/craftshare-token.txt"), BASE=Path.of("craftshare").toAbsolutePath();
   static String token, address="";
   static volatile boolean closing, hosting, hooked;
   public static boolean trusted(String host){return DOMAIN.equalsIgnoreCase(host);}
   public static synchronized void join(Screen parent,String domain,ServerData data){
-    if(busy)return; busy=true; entry=data;
-    Thread t=new Thread(()->{try{run(parent);}catch(Exception e){e.printStackTrace();status("Error: "+e.getMessage());}finally{if(proc!=null)proc.destroy();hosting=false;busy=false;}},"craftshare");
+    if(busy)return; busy=true; entry=data; quitting=false; last="Connecting..."; Ui.open(new Ui.Status(parent));
+    Thread t=new Thread(()->{try{run(parent);}catch(Exception e){e.printStackTrace();status("Error: "+e.getMessage());Ui.open(new Ui.Status(parent));}finally{if(proc!=null)proc.destroy();hosting=false;busy=false;if(quitting&&!last.startsWith("Error"))Minecraft.getInstance().execute(Minecraft.getInstance()::stop);}},"craftshare");
     t.setDaemon(true);t.start();
     if(!hooked){hooked=true;Runtime.getRuntime().addShutdownHook(new Thread(()->{try{if(hosting){stop();Thread w=worker;if(w!=null)w.join();}}catch(Exception e){e.printStackTrace();}}));}
     worker=t;
@@ -54,7 +76,7 @@ public class Host {
     }
     throw new IOException("Sign-in timed out, join again");
   }
-  static void status(String s){System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
+  static void status(String s){last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
   static void connect(Screen parent,String addr){
     Minecraft mc=Minecraft.getInstance();
     mc.execute(()->{bypass=true;ConnectScreen.startConnecting(parent,mc,ServerAddress.parseString(addr),new ServerData("CraftShare",addr,ServerData.Type.OTHER),false,null);bypass=false;});
@@ -121,7 +143,7 @@ public class Host {
   // returns once we have been in a world and then left, or never got in within 2 minutes
   static void watch() throws Exception {
     boolean joined=false;int gone=0,waited=0;
-    while(gone<5&&(joined||waited++<120)&&(proc==null||proc.isAlive())){
+    while(!quitting&&gone<5&&(joined||waited++<120)&&(proc==null||proc.isAlive())){
       Thread.sleep(1000);
       if(Minecraft.getInstance().getConnection()!=null){joined=true;gone=0;}else if(joined)gone++;
     }
@@ -230,6 +252,7 @@ public class Host {
     String loader=s.get("loader").getAsString();
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
     status("Starting server...");
+    whitelist();
     var cmd=new ArrayList<String>(List.of(java(),"-Xmx"+s.get("ram").getAsInt()+"G"));
     if(loader.endsWith("forge")){
       String os=System.getProperty("os.name").startsWith("Windows")?"win_args.txt":"unix_args.txt";
@@ -242,7 +265,7 @@ public class Host {
     cmd.add("nogui");
     proc=new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
     var out=proc.inputReader();
-    Thread log=new Thread(()->out.lines().forEach(x->{System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
+    Thread log=new Thread(()->out.lines().forEach(x->{add(x);System.out.println("[server] "+x);if(x.contains("Done ("))ready=true;}));
     log.start();
     while(!ready&&proc.isAlive())Thread.sleep(500);
     if(!ready)throw new IOException("Server failed to start; see the log");
@@ -251,8 +274,8 @@ public class Host {
     Process bore=tunnel(port);
     try{
       writeLock();
-      connect(parent,"localhost:"+port);
-      watch();
+      if(!quitting){connect(parent,"localhost:"+port);watch();}
+      status("Saving world, please wait...");if(!quitting)Ui.open(new Ui.Status(parent));
       stop();proc.waitFor();log.join();
     }finally{bore.destroy();}
     status("Saving...");
