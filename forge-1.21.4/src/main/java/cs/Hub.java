@@ -94,6 +94,7 @@ public class Hub extends Screen {
         link.setMaxLength(200);if(!Net.SERVICE.equals(Net.NONE))link.setValue(Net.SERVICE);
         addRenderableWidget(Ui.button("Join group",x+235,112,65,()->Net.result=Net.join(link.getValue())));
         addRenderableWidget(Ui.button("Create a group: copy setup guide link",x,138,300,()->{minecraft.keyboardHandler.setClipboard("https://github.com/craftshare/craftshare.github.io/blob/main/docs/SETUP.md");Net.result="Copied. Paste it in your browser";}));
+        addRenderableWidget(Ui.button("Keep server running after you leave: "+(Host.keep()?"ON":"OFF"),x,164,300,()->{Host.toggleKeep();rebuildWidgets();}));
       }
       addRenderableWidget(Ui.button("Back",x,height-28,300,this::onClose));
     }

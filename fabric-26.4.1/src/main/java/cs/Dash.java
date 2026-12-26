@@ -49,7 +49,7 @@ public class Dash extends Screen {
   @Override protected void init(){
     spots.clear();int x=cx(),w=cw(),end=x+w;
     for(int i=0;i<TABS.length;i++){int n=i;spot(width/2-160+i*80,24,80,i==1?"File Manager":TABS[i],TAB,false,()->show(n));}
-    spot(end-188,2,60,"Start",BLUE,false,()->{if(minecraft.getConnection()==null)Host.join(back,Host.DOMAIN,null);});
+    spot(end-188,2,60,"Start",BLUE,false,()->{note="Starting. Watch the Console";Host.startBackground(back);});
     spot(end-124,2,60,"Restart",GREY,false,()->power("restart"));
     spot(end-60,2,60,"Stop",RED,false,()->power("stop"));
     if(tab>=3){

@@ -71,9 +71,23 @@ public class Host {
   static String token, address="";
   static volatile boolean closing, hosting, hooked;
   public static boolean trusted(String host){return DOMAIN.equalsIgnoreCase(host);}
+  static volatile boolean background; // started from the dashboard, without joining
+  static final Path KEEP=Path.of("config/craftshare-keep-running");
+  static boolean keep(){return Files.exists(KEEP);}
+  static void toggleKeep(){
+    try{if(keep())Files.delete(KEEP);else{Files.createDirectories(KEEP.getParent());Files.createFile(KEEP);}}catch(IOException e){add(e.getMessage());}
+  }
+  static synchronized void startBackground(Screen parent){
+    if(busy)return;
+    background=true;join(parent,DOMAIN,null);
+  }
   public static synchronized void join(Screen parent,String domain,ServerData data){
-    if(busy)return; busy=true; home=parent; entry=data; quitting=false; last="Connecting..."; Ui.open(new Ui.Status(parent));
-    Thread t=new Thread(()->{try{run(parent);}catch(Exception e){e.printStackTrace();status("Error: "+e.getMessage());Ui.open(new Ui.Status(parent));}finally{if(proc!=null)proc.destroy();hosting=false;busy=false;if(quitting&&!last.startsWith("Error"))Minecraft.getInstance().execute(Minecraft.getInstance()::stop);}},"craftshare");
+    if(busy){
+      if(hosting&&ready)try{connect(parent,Files.readString(BASE.resolve("local")));}catch(IOException e){status("Error: "+e.getMessage());}
+      return;
+    }
+    busy=true; home=parent; entry=data; quitting=false; last="Connecting..."; if(!background)Ui.open(new Ui.Status(parent));
+    Thread t=new Thread(()->{try{run(parent);}catch(Exception e){e.printStackTrace();status("Error: "+e.getMessage());Ui.open(new Ui.Status(parent));}finally{if(proc!=null)proc.destroy();hosting=false;busy=false;background=false;if(quitting&&!last.startsWith("Error"))Minecraft.getInstance().execute(Minecraft.getInstance()::stop);}},"craftshare");
     t.setDaemon(true);t.start();
     if(!hooked){hooked=true;Runtime.getRuntime().addShutdownHook(new Thread(()->{try{if(hosting){stop();Thread w=worker;if(w!=null)w.join();}}catch(Exception e){e.printStackTrace();}}));}
     worker=t;
@@ -137,6 +151,7 @@ public class Host {
       if(l!=null&&System.currentTimeMillis()/1000-l.get("time").getAsLong()<180){
         String a=l.get("address").getAsString();
         if(a.isEmpty()||l.get("closing").getAsBoolean()){status("Waiting for the host...");Thread.sleep(5000);continue;}
+        if(background){status("Someone else is already hosting");return;}
         connect(parent,a);
         new Thread(()->{try{sync();}catch(Exception e){e.printStackTrace();}}).start();
         watch();
@@ -159,7 +174,7 @@ public class Host {
   // returns once we have been in a world and then left, or never got in within 2 minutes
   static void watch() throws Exception {
     boolean joined=false;int gone=0,waited=0,tick=0;
-    while(!quitting&&gone<5&&(joined||waited++<120)&&(proc==null||proc.isAlive())){
+    while(!quitting&&((proc!=null&&(background||keep()))||gone<5&&(joined||waited++<120))&&(proc==null||proc.isAlive())){
       Thread.sleep(1000);
       if(Minecraft.getInstance().getConnection()!=null){joined=true;gone=0;}else if(joined)gone++;
       if(proc==null)continue;
@@ -167,9 +182,9 @@ public class Host {
       String r=request;request=null;
       if("stop".equals(r)){stopped=true;return;}
       if("restart".equals(r)){
-        status("Restarting...");stop();proc.waitFor();log.join();
+        status("Restarting...");boolean was=joined&&gone==0;stop();proc.waitFor();log.join();
         String addr=Files.readString(BASE.resolve("local"));
-        launch();closing=false;writeLock();connect(home,addr);joined=false;gone=0;waited=0;
+        launch();closing=false;writeLock();if(was)connect(home,addr);joined=false;gone=0;waited=0;
       }
     }
   }
@@ -303,8 +318,8 @@ public class Host {
     try{
       writeLock();
       Files.writeString(BASE.resolve("local"),"localhost:"+port);
-      if(!quitting)try{connect(parent,"localhost:"+port);watch();}catch(Exception e){e.printStackTrace();status("Problem while hosting, saving: "+e.getMessage());}
-      status("Saving world, please wait...");if(!quitting)Ui.open(new Ui.Status(parent));
+      if(!quitting)try{if(background)status("Server running. Join it from the CraftShare list");else connect(parent,"localhost:"+port);watch();}catch(Exception e){e.printStackTrace();status("Problem while hosting, saving: "+e.getMessage());}
+      status("Saving world, please wait...");if(!quitting&&!background)Ui.open(new Ui.Status(parent));
       stop();proc.waitFor();log.join();
     }finally{bore.destroy();}
     status("Saving...");
