@@ -33,14 +33,12 @@ public class Hub extends Screen {
     for(int i=0;i<list.size()&&40+i*22<height-76;i++){int n=i;
       rows.add(addRenderableWidget(Ui.button((selected==n?"> ":"")+list.get(n)[1],x,40+n*22,290,()->{selected=n;rebuildWidgets();})));}
     addRenderableWidget(new StringWidget(x,height-66,310,10,Component.literal(note),font));
-    pencil=addRenderableWidget(tip(Ui.button("\u270e",-100,40,20,()->{if(pick(edit))go(new Dash(this));}),"Edit this server"));
-    Button join=addRenderableWidget(Ui.button("Join Server",x,y,100,()->{if(pick(selected))Host.join(this,Host.DOMAIN,null);}));
+    pencil=addRenderableWidget(tip(Ui.button("\u270e",-100,40,20,()->{if(pick(edit))Web.open(this);}),"Edit this server"));
+    Button join=addRenderableWidget(Ui.button("Join Server",x,y,152,()->{if(pick(selected))Host.join(this,Host.DOMAIN,null);}));
     join.active=selected>=0&&selected<rows.size();
-    addRenderableWidget(tip(Ui.button("Create Server",x+105,y,100,()->go(new Ui.Create(this))),"Make a new server"));
-    Button request=addRenderableWidget(tip(Ui.button("Request Access",x+210,y,100,()->{}),"Coming with online servers"));
-    request.active=false;
-    addRenderableWidget(Ui.button("Back",x+105,y+24,100,this::onClose));
-    addRenderableWidget(tip(Ui.button("\u2699",x-24,y+24,20,()->go(new Options(this))),"CraftShare settings and install guide"));
+    addRenderableWidget(tip(Ui.button("Create Server",x+158,y,152,()->go(new Ui.Create(this))),"Make a new server"));
+    addRenderableWidget(tip(Ui.button("Settings",x,y+24,152,()->go(new Options(this))),"CraftShare settings and install guide"));
+    addRenderableWidget(Ui.button("Back",x+158,y+24,152,this::onClose));
   }
   @Override public void tick(){
     if(dirty){dirty=false;rebuildWidgets();return;}

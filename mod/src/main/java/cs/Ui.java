@@ -16,7 +16,7 @@ public class Ui {
     public Status(Screen back){super(Component.literal("CraftShare"));this.back=back;}
     @Override protected void init(){
       line=addRenderableWidget(new StringWidget(0,height/2-20,width,20,Component.empty(),font));
-      addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->open(new Dash(this))));
+      addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->Web.open(back)));
       addRenderableWidget(button("Hide",width/2+5,height/2+20,100,this::onClose));
       tick();
     }

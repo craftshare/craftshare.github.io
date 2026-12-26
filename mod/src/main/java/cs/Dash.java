@@ -8,15 +8,19 @@ import java.nio.file.*;
 import java.util.*;
 
 public class Dash extends Screen {
-  private static final String[] TABS={"Console","Performance","Gamerules","Files","Mods"};
-  private static final String[] HELP={"Server log, players and commands","Memory and Java settings. Saving needs a restart","Click a rule to switch it. OPs, while connected",
-    "Server files. Drag files here to add them","Search Modrinth and install. Restart afterwards"};
-  private static final String[][] RULES={{"keep_inventory","Keep items when you die"},{"mob_griefing","Mobs can break blocks"},{"spawn_mobs","Mobs spawn"},{"advance_time","Day and night pass"},
-    {"advance_weather","Weather changes"},{"pvp","Players can hurt each other"},{"fall_damage","Falling hurts"},{"immediate_respawn","Skip the death screen"}};
-  private static final String[] RULE_STATE=new String[RULES.length];
+  private static final String[] TABS={"Console","Performance","Gamerules","Files","Mods","Properties"};
+  private static final String[] HELP={"Server log, players and commands","Memory and Java settings. Saving needs a restart","Every gamerule. OPs, while connected",
+    "Server files. Drag files here to add them","Search Modrinth and install. Restart afterwards","All of server.properties. Save, then Restart"};
+  private final Map<String,String> values=new HashMap<>(), edits=new LinkedHashMap<>(); private boolean asked;
+  private static final Map<String,String> PROPS=Map.ofEntries(Map.entry("motd","Text under the server name"),Map.entry("max-players","Most players at once"),
+    Map.entry("difficulty","peaceful, easy, normal or hard"),Map.entry("gamemode","survival, creative, adventure or spectator"),Map.entry("pvp","Players can hurt each other"),
+    Map.entry("view-distance","Chunks sent to players. Lower is faster"),Map.entry("simulation-distance","Chunks that stay active"),Map.entry("white-list","Only listed players can join"),
+    Map.entry("online-mode","Checks accounts. Leave true, or anyone can impersonate you"),Map.entry("server-port","Port used on the host PC"),Map.entry("level-seed","Seed for new worlds only"),
+    Map.entry("spawn-protection","Blocks around spawn that only OPs can change"),Map.entry("allow-flight","Do not kick players for flying"),Map.entry("hardcore","Death means spectator"));
   private final Screen back; private int tab, ram=4, mode, page; private boolean loaded; private String folder="", query="", armed="";
   private final List<StringWidget> rows=new ArrayList<>(); private StringWidget players; private EditBox input;
   private volatile List<String[]> found=List.of(); private volatile boolean dirty; private volatile String note="";
+  private static final java.util.regex.Pattern RULE=java.util.regex.Pattern.compile("Gamerule (\\S+) is currently set to: (\\S+)");
   public Dash(Screen back){super(Component.literal("Server dashboard"));this.back=back;}
   private Button add(String t,String help,int x,int y,int w,Runnable r){return addRenderableWidget(Hub.tip(Ui.button(t,x,y,w,r),help));}
   private void text(String t,int x,int y,int w){addRenderableWidget(new StringWidget(x,y,w,10,Component.literal(t),font));}
@@ -49,10 +53,26 @@ public class Dash extends Screen {
         else try{Perf.write(ram,Perf.MODES[mode],"");note="Saved. Press Restart to apply";}catch(Exception e){note=e.getMessage();}
       });
     }else if(tab==2){
-      for(int i=0;i<RULES.length;i++){int n=i;
-        add(RULES[i][1]+": "+(RULE_STATE[i]==null?"?":RULE_STATE[i]),"gamerule "+RULES[i][0]+" (? means not changed here yet)",x,26+i*21,Math.min(w,240),()->{
-          if(!Admin.op()){note="Only OPs can do that";return;}
-          RULE_STATE[n]="on".equals(RULE_STATE[n])?"off":"on";command("gamerule "+RULES[n][0]+" "+RULE_STATE[n].equals("on"));rebuildWidgets();});
+      var c=minecraft.getConnection();var g=c==null?null:c.getCommands().getRoot().getChild("gamerule");
+      if(g==null)note="Join the server as an OP to see its gamerules";
+      else{
+        var nodes=g.getChildren().stream().filter(n->!n.getName().startsWith("minecraft:")||g.getChild(n.getName().substring(10))==null)
+          .sorted(Comparator.comparing(n->n.getName())).toList();
+        if(!asked&&Host.hosting){asked=true;for(var n:nodes)Host.command("gamerule "+n.getName());}
+        int per=Math.max(1,(height-70)/21);if(page*per>=nodes.size())page=0;
+        for(int i=page*per;i<Math.min(nodes.size(),(page+1)*per);i++){
+          var n=nodes.get(i);String r=n.getName(),key=r.replace("minecraft:","");int y=26+(i-page*per)*21;
+          boolean bool=n.getChildren().stream().anyMatch(a->a instanceof com.mojang.brigadier.tree.ArgumentCommandNode<?,?> arg&&arg.getType() instanceof com.mojang.brigadier.arguments.BoolArgumentType);
+          if(bool){String v=values.getOrDefault(key,"?");
+            add(key+": "+v,"gamerule "+r,x,y,w,()->{String next=v.equals("true")?"false":"true";values.put(key,next);command("gamerule "+r+" "+next);rebuildWidgets();});
+          }else{
+            text(key,x,y+5,w-124);
+            var box=addRenderableWidget(new EditBox(font,x+w-120,y,70,20,Component.literal(key)));box.setValue(values.getOrDefault(key,""));
+            add("Set","gamerule "+r,x+w-46,y,46,()->{String v=box.getValue().trim();if(!v.isEmpty()){values.put(key,v);command("gamerule "+r+" "+v);}});
+          }
+        }
+        int total=nodes.size();
+        add("Next page","Page "+(page+1)+" of "+((total+per-1)/per),x,height-36,80,()->{page=(page+1)*per<total?page+1:0;rebuildWidgets();});
       }
     }else if(tab==3){
       if(!canEdit()){note="Only an OP who is hosting can manage files";}
@@ -68,6 +88,25 @@ public class Dash extends Screen {
         }
         add("Next page","More files",x,height-26,80,()->{page=(page+1)*per<all.size()?page+1:0;rebuildWidgets();});
       }catch(Exception e){note="No server files yet";}
+    }else if(tab==5){
+      if(!canEdit())note="Start the server first. Only an OP who is hosting can edit";
+      else try{
+        var lines=Files.readAllLines(root().resolve("server.properties")).stream().filter(l->!l.startsWith("#")&&l.contains("=")).sorted().toList();
+        int per=Math.max(1,(height-70)/21);if(page*per>=lines.size())page=0;
+        for(int i=page*per;i<Math.min(lines.size(),(page+1)*per);i++){
+          String l=lines.get(i),k=l.substring(0,l.indexOf('=')),v=edits.getOrDefault(k,l.substring(l.indexOf('=')+1));int y=26+(i-page*per)*21;
+          String help=PROPS.getOrDefault(k,k);
+          if(v.equals("true")||v.equals("false"))add(k+": "+v,help,x,y,w,()->{edits.put(k,v.equals("true")?"false":"true");rebuildWidgets();});
+          else{
+            text(k,x,y+5,w/2);
+            var box=addRenderableWidget(new EditBox(font,x+w/2,y,w-w/2,20,Component.literal(k)));box.setMaxLength(500);box.setValue(v);
+            box.setResponder(t->{if(!t.equals(v))edits.put(k,t);});box.setTooltip(Tooltip.create(Component.literal(help)));
+          }
+        }
+        int total=lines.size();
+        add("Next page","Page "+(page+1)+" of "+((total+per-1)/per),x,height-36,80,()->{page=(page+1)*per<total?page+1:0;rebuildWidgets();});
+        add("Save","Write changes. Restart to apply",x+84,height-36,80,()->save());
+      }catch(Exception e){note="No server.properties yet";}
     }else{
       input=addRenderableWidget(new EditBox(font,x,24,w-64,20,Component.literal("search")));input.setValue(query);
       add("Search","Search Modrinth for 26.4.1",x+w-60,24,60,()->{query=input.getValue();search();});
@@ -77,6 +116,14 @@ public class Dash extends Screen {
     var status=addRenderableWidget(new StringWidget(94,height-(tab==0?62:12),width-100,10,Component.literal(note),font));noteLine=status;
   }
   private StringWidget noteLine;
+  private void save(){
+    if(!canEdit()){note="Only an OP who is hosting can save";return;}
+    try{
+      Path f=root().resolve("server.properties");var out=new ArrayList<String>();
+      for(String l:Files.readAllLines(f)){int eq=l.indexOf('=');String k=eq<0?"":l.substring(0,eq);out.add(edits.containsKey(k)?k+"="+edits.get(k):l);}
+      Files.write(f,out);edits.clear();note="Saved. Press Restart to apply";
+    }catch(Exception e){note="Save failed: "+e.getMessage();}
+  }
   private static String loader() throws Exception {return Perf.read().get("loader").getAsString();}
   private static boolean plugins(String l){return List.of("paper","purpur","spigot","bukkit").contains(l);}
   private static String enc(String s){return URLEncoder.encode(s,java.nio.charset.StandardCharsets.UTF_8);}
@@ -103,7 +150,7 @@ public class Dash extends Screen {
     }catch(Exception e){note="Install failed: "+e.getMessage();}}).start();
   }
   @Override public void onFilesDrop(List<Path> files){
-    if(!canEdit()||tab<3){note="Open Files or Mods while hosting as OP";return;}
+    if(!canEdit()||(tab!=3&&tab!=4)){note="Open Files or Mods while hosting as OP";return;}
     for(Path p:files)try{
       if(tab==4)Admin.addJar(p);else Files.copy(p,root().resolve(folder).resolve(p.getFileName()),StandardCopyOption.REPLACE_EXISTING);
       note="Added "+p.getFileName();
@@ -113,6 +160,11 @@ public class Dash extends Screen {
   @Override public void tick(){
     if(dirty){dirty=false;rebuildWidgets();}
     noteLine.setMessage(Component.literal(note));
+    if(tab==2){
+      boolean changed=false;
+      for(String l:Host.lines()){var m=RULE.matcher(l);if(m.find()){String k=m.group(1).replace("minecraft:","");if(!values.containsKey(k)){values.put(k,m.group(2));changed=true;}}}
+      if(changed)rebuildWidgets();
+    }
     if(tab!=0)return;
     var c=minecraft.getConnection();
     players.setMessage(Component.literal("Players: "+(c==null?"not connected":String.join(", ",c.getOnlinePlayers().stream().map(p->p.getProfile().name()).toList()))));
