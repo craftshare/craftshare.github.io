@@ -129,13 +129,13 @@ public class Admin {
   }
   static void renameServer(String id,String name) throws Exception {
     if(name.isBlank()||name.length()>32)throw new IOException("Name must be 1 to 32 characters");
-    Host.login();if(!Host.select(id))throw new IOException("Stop your current server first");
+    Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop your current server first");
     var rel=Host.release();var body=new JsonObject();body.addProperty("name",name.trim());
     Host.text(Host.req(Host.API+Host.repo+"/releases/"+rel.get("id").getAsString()).header("Content-Type","application/json")
       .method("PATCH",HttpRequest.BodyPublishers.ofString(body.toString())).build());
   }
   static void deleteServer(String id) throws Exception {
-    Host.login();if(!Host.select(id))throw new IOException("Stop your current server first");
+    Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop your current server first");
     Host.text(Host.req(Host.API+Host.repo+"/servers").DELETE().build());
   }
 }
