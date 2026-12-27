@@ -53,7 +53,7 @@ public class Ui {
     @Override protected void init(){
       int x=width/2-170,y=44,fit=Math.max(1,(height-170)/24);off=Math.max(0,Math.min(off,Math.max(0,dirs.size()-fit)));
       addRenderableWidget(button("Up",x,y,54,()->{if(folder.getParent()!=null)move(folder.getParent());}));
-      addRenderableWidget(button("Use this folder",x+60,y,174,()->{parent.source=folder.toString();parent.minecraft.gui.setScreen(parent);}));
+      addRenderableWidget(button("Use this folder",x+60,y,174,()->{parent.source=folder.toString();minecraft.gui.setScreen(parent);}));
       addRenderableWidget(button("Cancel",x+240,y,100,this::onClose));
       for(int i=off;i<Math.min(dirs.size(),off+fit);i++){Path p=dirs.get(i);addRenderableWidget(button(p.getFileName()+"/",x,y+56+(i-off)*24,340,()->move(p)));}
     }
