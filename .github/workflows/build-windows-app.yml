@@ -1,0 +1,41 @@
+name: Build CraftShare Windows app
+on:
+  push:
+    paths:
+      - "windows-app/**"
+      - "worker/worker.js"
+      - ".github/workflows/build-windows-app.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          java-package: jre
+      - name: Publish portable Windows app
+        shell: pwsh
+        run: |
+          dotnet publish windows-app/CraftShare.Windows/CraftShare.Windows.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=true `
+            --output publish
+          New-Item -ItemType Directory -Path publish/java | Out-Null
+          Copy-Item -Path "$env:JAVA_HOME/*" -Destination publish/java -Recurse -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftShare-Windows-x64
+          path: publish/
+          if-no-files-found: error
+          retention-days: 30

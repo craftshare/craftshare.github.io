@@ -5,3 +5,8 @@
 
 # Local Purpur server files
 /FIX ME/
+
+# Windows app build output
+**/bin/
+**/obj/
+/windows-app/publish/

@@ -5,6 +5,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS servers(id TEXT PRIMARY KEY, name TEXT, visibility TEXT, host TEXT, address TEXT, seen INTEGER DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS members(server TEXT, who TEXT, name TEXT, role TEXT, PRIMARY KEY(server,who))",
   "CREATE TABLE IF NOT EXISTS reports(server TEXT, uuid TEXT, reason TEXT, PRIMARY KEY(server,uuid))",
+  "CREATE TABLE IF NOT EXISTS app_accounts(username TEXT PRIMARY KEY, uuid TEXT UNIQUE, app_hash TEXT UNIQUE, salt TEXT, password_hash TEXT, iterations INTEGER)",
 ];
 const RANK = { banned: -1, request: 0, player: 1, host: 2, op: 3, owner: 4 };
 const VIS = ["private", "request", "open"];
@@ -57,6 +58,49 @@ async function route(req, env) {
     // only the uuid is proven; the name is for display and never grants anything
     await q("INSERT INTO sessions VALUES(?,?,?,?)", token, p.uuid, p.name, now + 30 * 86400).run();
     return json({ token, uuid: p.uuid, name: p.name });
+  }
+
+  // Windows app accounts are provisioned by the group owner. The returned app ID is a per-user secret.
+  if (a === "app" && id === "accounts" && m === "POST") {
+    need(env.APP_ADMIN_KEY && req.headers.get("X-App-Admin") === env.APP_ADMIN_KEY, 403, "Only the app account administrator can issue accounts");
+    const p = await body();
+    need(typeof p.username === "string" && /^\w{1,16}$/.test(p.username), 400, "Username must be 1 to 16 letters, numbers, or underscores");
+    need(typeof p.password === "string" && p.password.length >= 10 && p.password.length <= 256, 400, "Password must be 10 to 256 characters");
+    const server = p.server == null || p.server === "" ? null : String(p.server);
+    need(server === null || /^state(-\d+)?$/.test(server), 400, "Bad server");
+    const uuid = crypto.randomUUID().replaceAll("-", "");
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const appId = Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const b64 = (x) => btoa(String.fromCharCode(...x));
+    const iterations = 210000;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(p.password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+    const passwordHash = b64(new Uint8Array(bits));
+    const appHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(appId))), (x) => x.toString(16).padStart(2, "0")).join("");
+    try {
+      const batch = [q("INSERT INTO app_accounts VALUES(?,?,?,?,?,?)", p.username, uuid, appHash, b64(salt), passwordHash, iterations)];
+      if (server) batch.push(q("INSERT INTO grants VALUES(?,?, 'host')", server, uuid));
+      await env.DB.batch(batch);
+    } catch {
+      throw new Fail(409, "That username is already registered");
+    }
+    return json({ username: p.username, uuid, appId, server, role: server ? "host" : null }, 201);
+  }
+  if (a === "app" && id === "login" && m === "POST") {
+    const p = await body();
+    need(typeof p.username === "string" && typeof p.password === "string" && typeof p.appId === "string", 400, "Enter your username, password, and app ID");
+    const account = await q("SELECT * FROM app_accounts WHERE username=?", p.username).first();
+    need(account, 401, "Username, password, or app ID is incorrect");
+    const appHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(p.appId))), (x) => x.toString(16).padStart(2, "0")).join("");
+    const salt = Uint8Array.from(atob(account.salt), (c) => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(p.password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: account.iterations }, key, 256);
+    const passwordHash = btoa(String.fromCharCode(...new Uint8Array(bits)));
+    need(appHash === account.app_hash && passwordHash === account.password_hash, 401, "Username, password, or app ID is incorrect");
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    await q("INSERT INTO sessions VALUES(?,?,?,?)", token, account.uuid, p.username, now + 30 * 86400).run();
+    return json({ token, uuid: account.uuid, name: p.username });
   }
 
   const me = await q("SELECT uuid,name FROM sessions WHERE token=? AND exp>?", (req.headers.get("Authorization") || "").slice(7), now).first();

@@ -1,31 +1,83 @@
-name: Build all
-on: [push, workflow_dispatch]
+name: Build changed mod versions
+on:
+  push:
+  workflow_dispatch:
 jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: matrix
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, subprocess
+
+          versions = [
+              ("neoforge-26.4.1", 25, "current"),
+              ("forge-26.4.1", 25, "current"),
+              ("fabric-26.4.1", 25, "current"),
+              ("fabric-1.21.1", 25, "current"),
+              ("fabric-1.21.4", 25, "current"),
+              ("fabric-1.21.8", 25, "current"),
+              ("neoforge-1.21.1", 21, "current"),
+              ("neoforge-1.21.4", 21, "current"),
+              ("neoforge-1.21.8", 21, "current"),
+              ("forge-1.21.1", 21, "8.12.1"),
+              ("forge-1.21.4", 21, "8.12.1"),
+              ("forge-1.21.8", 21, "8.12.1"),
+          ]
+          before = os.environ.get("BEFORE", "")
+          if os.environ["EVENT_NAME"] == "workflow_dispatch" or not before or set(before) == {"0"}:
+              changed = None
+          else:
+              try:
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", before, os.environ["SHA"]], text=True
+                  ).splitlines()
+              except subprocess.CalledProcessError:
+                  changed = None
+
+          shared = changed is None or any(
+              path.startswith("relay/")
+              or path == "fabric-26.4.1/src/main/java/cs/Settings.java"
+              or path == ".github/workflows/build-all.yml"
+              for path in changed
+          )
+          selected = [
+              {"dir": directory, "java": java, "gradle": gradle}
+              for directory, java, gradle in versions
+              if shared or (changed is not None and any(path.startswith(directory + "/") for path in changed))
+          ]
+          print("matrix=" + json.dumps({"include": selected}, separators=(",", ":")))
+          print("count=" + str(len(selected)))
+          PY
   build:
+    needs: detect
+    if: needs.detect.outputs.count != '0'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { dir: neoforge-26.4.1, java: 25, gradle: 'current' }
-          - { dir: forge-26.4.1, java: 25, gradle: 'current' }
-          - { dir: fabric-26.4.1, java: 25, gradle: 'current' }
-          - { dir: fabric-1.21.1, java: 25, gradle: 'current' }
-          - { dir: fabric-1.21.4, java: 25, gradle: 'current' }
-          - { dir: fabric-1.21.8, java: 25, gradle: 'current' }
-          - { dir: neoforge-1.21.1, java: 21, gradle: 'current' }
-          - { dir: neoforge-1.21.4, java: 21, gradle: 'current' }
-          - { dir: neoforge-1.21.8, java: 21, gradle: 'current' }
-          - { dir: forge-1.21.1, java: 21, gradle: '8.12.1' }
-          - { dir: forge-1.21.4, java: 21, gradle: '8.12.1' }
-          - { dir: forge-1.21.8, java: 21, gradle: '8.12.1' }
+      matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
     name: ${{ matrix.dir }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '${{ matrix.java }}' }
+        with:
+          distribution: temurin
+          java-version: '${{ matrix.java }}'
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '${{ matrix.gradle }}' }
+        with:
+          gradle-version: '${{ matrix.gradle }}'
       - name: Share the one Settings.java
         if: matrix.dir != 'fabric-26.4.1'
         run: cp fabric-26.4.1/src/main/java/cs/Settings.java ${{ matrix.dir }}/src/main/java/cs/
@@ -37,10 +89,14 @@ jobs:
       - run: gradle build
         working-directory: ${{ matrix.dir }}
       - uses: actions/upload-artifact@v4
-        with: { name: 'craftshare-${{ matrix.dir }}', path: '${{ matrix.dir }}/build/libs/*.jar' }
-      # Quilt loads Fabric mods, so this is the same jar under a Quilt name
+        with:
+          name: craftshare-${{ matrix.dir }}
+          path: ${{ matrix.dir }}/build/libs/*.jar
+      # Quilt loads Fabric mods, so this is the same jar under a Quilt name.
       - if: startsWith(matrix.dir, 'fabric-')
         run: mkdir quilt && for f in ${{ matrix.dir }}/build/libs/*.jar; do cp "$f" "quilt/$(basename "$f" | sed 's/fabric/quilt/')"; done
       - if: startsWith(matrix.dir, 'fabric-')
         uses: actions/upload-artifact@v4
-        with: { name: 'craftshare-quilt-for-${{ matrix.dir }}', path: 'quilt/*.jar' }
+        with:
+          name: craftshare-quilt-for-${{ matrix.dir }}
+          path: quilt/*.jar
