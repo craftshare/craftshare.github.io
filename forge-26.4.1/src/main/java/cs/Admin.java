@@ -101,4 +101,31 @@ public class Admin {
     Host.upload(Host.release().get("id").getAsString(),"server-"+System.currentTimeMillis()+".zip",z);
     Files.writeString(Host.BASE.resolve("creator"),"");
   }
+  static void importPurpur(Path source,int ram,String name) throws Exception {
+    source=source.toAbsolutePath().normalize();
+    if(!Files.isDirectory(source)||!Files.isRegularFile(source.resolve("server.jar"))||!Files.isRegularFile(source.resolve("world/level.dat")))
+      throw new IOException("Choose the Purpur server folder with server.jar and world/level.dat");
+    Path root=source;
+    Host.login();Host.repo="";
+    if(!Host.select("state-"+System.currentTimeMillis()))throw new IOException("Stop your current server first");
+    var body=new JsonObject();body.addProperty("tag_name",Host.server);body.addProperty("name",name);
+    var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
+    if(r.statusCode()>=300)throw new IOException(r.body());
+    var u=Minecraft.getInstance().getUser();
+    var settings=new JsonObject();settings.addProperty("loader","purpur");settings.addProperty("ram",ram);settings.addProperty("version",Host.V);
+    var owner=new JsonObject();owner.addProperty("uuid",u.getProfileId().toString());owner.addProperty("name",u.getName());settings.add("owner",owner);
+    Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
+    try(var out=new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(z)));var walk=Files.walk(root)){
+      for(Path p:walk.filter(Files::isRegularFile).sorted().toList()){
+        String n=root.relativize(p).toString().replace('\\','/');
+        if(n.equals("craftshare-server.json"))continue;
+        if(n.startsWith("logs/")||n.startsWith("cache/")||n.startsWith("libraries/")||n.startsWith("versions/")||n.startsWith("plugins/.paper-remapped/")||n.equals("app-cds.jsa")||n.endsWith("session.lock")||n.equals("server.jar"))continue;
+        out.putNextEntry(new ZipEntry(n));Files.copy(p,out);out.closeEntry();
+      }
+      out.putNextEntry(new ZipEntry("craftshare-server.json"));out.write(settings.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();
+      out.putNextEntry(new ZipEntry("eula.txt"));out.write("eula=true\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));out.closeEntry();
+    }
+    Host.upload(Host.release().get("id").getAsString(),"server-"+System.currentTimeMillis()+".zip",z);
+    Files.writeString(Host.BASE.resolve("creator"),"");
+  }
 }

@@ -24,22 +24,29 @@ public class Ui {
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
   public static class Create extends Screen {
-    private final Screen back; private int type, ram=4; private boolean eula; private String name="My server"; private EditBox box;
+    private final Screen back; private int type, ram=4; private boolean eula, importing=true; private String name="My server",source="FIX ME/server-1798327444229"; private EditBox box,path;
     private static final String[] TYPES={"fabric","paper","purpur","spigot","bukkit","neoforge","quilt","forge"};
     public Create(Screen back){super(Component.literal("Create server"));this.back=back;}
     @Override protected void init(){
-      int x=width/2-100,y=height/2-60;
+      int x=width/2-150,y=Math.max(20,height/2-112);
       if(box!=null)name=box.getValue();
-      box=addRenderableWidget(new EditBox(font,x,y-24,200,20,Component.literal("name")));box.setMaxLength(32);box.setValue(name);
-      addRenderableWidget(button("Type: "+TYPES[type],x,y,200,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
-      addRenderableWidget(button("RAM: "+ram+" GB",x,y+24,200,()->{ram=ram%12+2;rebuildWidgets();}));
-      addRenderableWidget(button("Accept Minecraft EULA: "+(eula?"yes":"no"),x,y+48,200,()->{eula=!eula;rebuildWidgets();}));
-      addRenderableWidget(button("Create",x,y+80,200,()->{
+      if(path!=null)source=path.getValue();
+      addRenderableWidget(button(importing?"Import existing server":"Create a new server",x,y,300,()->{importing=!importing;rebuildWidgets();}));
+      box=addRenderableWidget(new EditBox(font,x,y+26,300,20,Component.literal("name")));box.setMaxLength(32);box.setValue(name);
+      if(importing){
+        path=addRenderableWidget(new EditBox(font,x,y+50,300,20,Component.literal("server folder")));path.setMaxLength(512);path.setValue(source);
+        addRenderableWidget(new StringWidget(x,y+73,300,18,Component.literal("Folder must contain server.jar and world/level.dat"),font));
+      }else addRenderableWidget(button("Type: "+TYPES[type],x,y+50,300,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
+      int controlsY=y+(importing?96:74);
+      addRenderableWidget(button("RAM: "+ram+" GB",x,controlsY,145,()->{ram=ram%12+2;rebuildWidgets();}));
+      addRenderableWidget(button("Accept EULA: "+(eula?"yes":"no"),x+155,controlsY,145,()->{eula=!eula;rebuildWidgets();}));
+      addRenderableWidget(button(importing?"Upload Purpur server":"Create",x,controlsY+26,300,()->{
         if(!eula)return;
-        Host.last="Creating server...";open(new Status(back));
-        new Thread(()->{try{Admin.create(TYPES[type],ram,box.getValue());Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
+        String serverName=box.getValue().isBlank()?"My server":box.getValue();Path folder=Path.of(importing?path.getValue():"");boolean useImport=importing;int memory=ram;
+        Host.last=useImport?"Packing and uploading Purpur server...":"Creating server...";open(new Status(back));
+        new Thread(()->{try{if(useImport)Admin.importPurpur(folder,memory,serverName);else Admin.create(TYPES[type],memory,serverName);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
       }));
-      addRenderableWidget(button("Cancel",x,y+104,200,this::onClose));
+      addRenderableWidget(button("Cancel",x,controlsY+50,300,this::onClose));
     }
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }

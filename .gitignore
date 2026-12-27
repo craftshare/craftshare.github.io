@@ -1,0 +1,7 @@
+# Local Gradle wrapper files
+/gradlew
+/gradlew.bat
+/gradle/wrapper/
+
+# Local Purpur server files
+/FIX ME/
