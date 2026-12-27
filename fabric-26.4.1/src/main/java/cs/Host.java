@@ -203,15 +203,16 @@ public class Host {
     if(r.statusCode()==302)download(r.headers().firstValue("location").orElseThrow(),to);
     else if(r.statusCode()!=200)throw new IOException("Asset HTTP "+r.statusCode());
   }
-  static final int N=32;
-  static List<List<Path>> buckets() throws IOException {
-    var out=new ArrayList<List<Path>>();for(int i=0;i<N;i++)out.add(new ArrayList<>());
+  static final int N=64;
+  static List<List<Path>> buckets() throws IOException {return buckets(N);}
+  static List<List<Path>> buckets(int count) throws IOException {
+    var out=new ArrayList<List<Path>>();for(int i=0;i<count;i++)out.add(new ArrayList<>());
     // Paper and Purpur rebuild these folders from the server jar, so never transfer them
     Path cfg=dir.resolve("craftshare-server.json");
     boolean paper=Files.exists(cfg)&&Files.readString(cfg).matches("(?s).*\"loader\"\\s*:\\s*\"(paper|purpur)\".*");
     try(var w=Files.walk(dir)){
       w.filter(Files::isRegularFile).sorted(Comparator.comparing(Host::name)).forEach(p->{
-        String n=name(p);if(!n.startsWith("logs/")&&!n.endsWith("session.lock")&&!(paper&&n.matches("(cache|libraries|versions|plugins/\\.paper-remapped)/.*")))out.get(Math.floorMod(n.hashCode(),N)).add(p);});
+        String n=name(p);if(!n.startsWith("logs/")&&!n.endsWith("session.lock")&&!(paper&&n.matches("(cache|libraries|versions|plugins/\\.paper-remapped)/.*")))out.get(Math.floorMod(n.hashCode(),count)).add(p);});
     }
     return out;
   }
@@ -241,8 +242,9 @@ public class Host {
     if(mans.isEmpty())throw new IOException("Upload server.zip to the 'state' release first");
     fetch(mans.get(0),tmp);
     var want=JsonParser.parseString(Files.readString(tmp)).getAsJsonArray();
-    var have=buckets();
-    for(int i=0;i<N;i++){
+    int count=want.size();if(count<1||count>256)throw new IOException("Unsupported server save format");
+    var have=buckets(count);
+    for(int i=0;i<count;i++){
       String h=want.get(i).getAsString();
       if(hash(have.get(i)).equals(h))continue;
       for(Path p:have.get(i))Files.delete(p);

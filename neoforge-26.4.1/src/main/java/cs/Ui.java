@@ -1,5 +1,6 @@
 package cs;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -9,46 +10,55 @@ import java.util.*;
 public class Ui {
   static void open(Screen s){var mc=Minecraft.getInstance();mc.execute(()->mc.gui.setScreen(s));}
   static Button button(String t,int x,int y,int w,Runnable r){return Button.builder(Component.literal(t),b->r.run()).bounds(x,y,w,20).build();}
-  static void center(StringWidget l,String t,net.minecraft.client.gui.Font f,int width){
-    var c=Component.literal(t);int w=f.width(c);l.setMessage(c);l.setWidth(w);l.setX((width-w)/2);
-  }
+  static void center(StringWidget l,String t,net.minecraft.client.gui.Font f,int width){var c=Component.literal(t);int w=f.width(c);l.setMessage(c);l.setWidth(w);l.setX((width-w)/2);}
   public static class Status extends Screen {
     private final Screen back; private StringWidget line;
     public Status(Screen back){super(Component.literal("CraftShare"));this.back=back;}
-    @Override protected void init(){
-      line=addRenderableWidget(new StringWidget(0,height/2-20,width,20,Component.empty(),font));
-      addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->open(new Dash(this))));
-      addRenderableWidget(button("Hide",width/2+5,height/2+20,100,this::onClose));
-      tick();
-    }
+    @Override protected void init(){line=addRenderableWidget(new StringWidget(0,height/2-20,width,20,Component.empty(),font));addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->open(new Dash(this))));addRenderableWidget(button("Hide",width/2+5,height/2+20,100,this::onClose));tick();}
     @Override public void tick(){center(line,Host.last,font,width);}
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
   public static class Create extends Screen {
-    private final Screen back; private int type, ram=4; private boolean eula, importing=true; private String name="My server",source="FIX ME/server-1798327444229"; private EditBox box,path;
+    private final Screen back; private int type,ram=4; private boolean eula,importing=true; private String name="My server",source="FIX ME/server-1798327444229"; private EditBox box,path;
     private static final String[] TYPES={"fabric","paper","purpur","spigot","bukkit","neoforge","quilt","forge"};
     public Create(Screen back){super(Component.literal("Create server"));this.back=back;}
     @Override protected void init(){
-      int x=width/2-150,y=Math.max(20,height/2-112);
-      if(box!=null)name=box.getValue();
-      if(path!=null)source=path.getValue();
-      addRenderableWidget(button(importing?"Import existing server":"Create a new server",x,y,300,()->{importing=!importing;rebuildWidgets();}));
-      box=addRenderableWidget(new EditBox(font,x,y+26,300,20,Component.literal("name")));box.setMaxLength(32);box.setValue(name);
+      int x=width/2-160,y=Math.max(20,height/2-102);if(box!=null)name=box.getValue();if(path!=null)source=path.getValue();
+      addRenderableWidget(button(importing?"✓ Import Existing":"Import Existing",x,y,154,()->{importing=true;rebuildWidgets();}));
+      addRenderableWidget(button(importing?"New Server":"✓ New Server",x+166,y,154,()->{importing=false;rebuildWidgets();}));
+      box=addRenderableWidget(new EditBox(font,x,y+30,320,20,Component.literal("server name")));box.setMaxLength(32);box.setValue(name);
       if(importing){
-        path=addRenderableWidget(new EditBox(font,x,y+50,300,20,Component.literal("server folder")));path.setMaxLength(512);path.setValue(source);
-        addRenderableWidget(new StringWidget(x,y+73,300,18,Component.literal("Folder must contain server.jar and world/level.dat"),font));
-      }else addRenderableWidget(button("Type: "+TYPES[type],x,y+50,300,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
-      int controlsY=y+(importing?96:74);
-      addRenderableWidget(button("RAM: "+ram+" GB",x,controlsY,145,()->{ram=ram%12+2;rebuildWidgets();}));
-      addRenderableWidget(button("Accept EULA: "+(eula?"yes":"no"),x+155,controlsY,145,()->{eula=!eula;rebuildWidgets();}));
-      addRenderableWidget(button(importing?"Upload Purpur server":"Create",x,controlsY+26,300,()->{
+        path=addRenderableWidget(new EditBox(font,x,y+56,232,20,Component.literal("server folder")));path.setMaxLength(512);path.setValue(source);
+        addRenderableWidget(button("Browse...",x+240,y+56,80,()->open(new Browse(this,path.getValue()))));
+        addRenderableWidget(new StringWidget(x,y+80,320,18,Component.literal("Purpur folder: server.jar and world/level.dat"),font));
+      }else addRenderableWidget(button("Server type: "+TYPES[type],x,y+56,320,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
+      int cy=y+104;
+      addRenderableWidget(button("Memory  "+ram+" GB",x,cy,154,()->{ram=ram%12+2;rebuildWidgets();}));
+      addRenderableWidget(button("EULA  "+(eula?"Accepted":"Required"),x+166,cy,154,()->{eula=!eula;rebuildWidgets();}));
+      addRenderableWidget(button(importing?"Upload server":"Create server",x,cy+28,320,()->{
         if(!eula)return;
-        String serverName=box.getValue().isBlank()?"My server":box.getValue();Path folder=Path.of(importing?path.getValue():"");boolean useImport=importing;int memory=ram;
-        Host.last=useImport?"Packing and uploading Purpur server...":"Creating server...";open(new Status(back));
-        new Thread(()->{try{if(useImport)Admin.importPurpur(folder,memory,serverName);else Admin.create(TYPES[type],memory,serverName);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
+        String serverName=box.getValue().isBlank()?"My server":box.getValue();Path folder=Path.of(importing?path.getValue():"");boolean useImport=importing;int memory=ram;String loader=TYPES[type];
+        Host.last=useImport?"Preparing server upload...":"Creating server...";open(new Status(back));
+        new Thread(()->{try{if(useImport)Admin.importPurpur(folder,memory,serverName);else Admin.create(loader,memory,serverName);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
       }));
-      addRenderableWidget(button("Cancel",x,controlsY+50,300,this::onClose));
+      addRenderableWidget(button("Cancel",x,cy+54,320,this::onClose));
     }
     @Override public void onClose(){minecraft.gui.setScreen(back);}
+  }
+  private static class Browse extends Screen {
+    private final Create parent;private Path folder;private List<Path> dirs=List.of();private int off;private String error="";
+    Browse(Create parent,String initial){super(Component.literal("Choose server folder"));this.parent=parent;Path p;try{p=Path.of(initial).toAbsolutePath().normalize();if(!java.nio.file.Files.isDirectory(p))p=Path.of("").toAbsolutePath().normalize();}catch(Exception e){p=Path.of("").toAbsolutePath().normalize();}folder=p;refresh();}
+    private void refresh(){try(var stream=java.nio.file.Files.list(folder)){dirs=stream.filter(java.nio.file.Files::isDirectory).sorted(Comparator.comparing(p->p.getFileName().toString(),String.CASE_INSENSITIVE_ORDER)).toList();error="";}catch(Exception e){dirs=List.of();error="Can't read folder: "+e.getMessage();}}
+    private void move(Path p){folder=p.normalize();off=0;refresh();rebuildWidgets();}
+    @Override protected void init(){
+      int x=width/2-170,y=44,fit=Math.max(1,(height-170)/24);off=Math.max(0,Math.min(off,Math.max(0,dirs.size()-fit)));
+      addRenderableWidget(button("Up",x,y,54,()->{if(folder.getParent()!=null)move(folder.getParent());}));
+      addRenderableWidget(button("Use this folder",x+60,y,174,()->{parent.source=folder.toString();parent.minecraft.gui.setScreen(parent);}));
+      addRenderableWidget(button("Cancel",x+240,y,100,this::onClose));
+      for(int i=off;i<Math.min(dirs.size(),off+fit);i++){Path p=dirs.get(i);addRenderableWidget(button(p.getFileName()+"/",x,y+56+(i-off)*24,340,()->move(p)));}
+    }
+    @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){int fit=Math.max(1,(height-170)/24);off=Math.max(0,Math.min(off-(int)Math.signum(sy),Math.max(0,dirs.size()-fit)));rebuildWidgets();return true;}
+    @Override public void extractRenderState(GuiGraphicsExtractor g){g.fill(0,0,width,height,0xFF0C141D);super.extractRenderState(g);g.text(font,"CHOOSE A SERVER FOLDER",width/2-font.width("CHOOSE A SERVER FOLDER")/2,18,0xFFEAF2F8,true);String p=font.plainSubstrByWidth(folder.toString(),width-40);g.text(font,p,width/2-font.width(p)/2,76,0xFF91A4B5,false);if(!error.isEmpty()){String e=font.plainSubstrByWidth(error,width-40);g.text(font,e,width/2-font.width(e)/2,height-38,0xFFFF8A8A,false);}}
+    @Override public void onClose(){minecraft.gui.setScreen(parent);}
   }
 }

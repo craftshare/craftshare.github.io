@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component;
 
 public class Hub extends Screen {
   private final Screen back; private int selected=-1,off;
-  private volatile java.util.List<String[]> servers=java.util.List.of(); private volatile boolean dirty; private boolean started; private volatile String note="Loading...";
+  private volatile java.util.List<String[]> servers=java.util.List.of(); private volatile boolean dirty; private boolean started,renaming; private volatile String note="Loading..."; private EditBox renameBox; private String deleteArmed="";
   public Hub(Screen back){super(Component.literal("CraftShare"));this.back=back;}
   private void load(){
     if(Net.SERVICE.equals(Net.NONE)){note="No group yet. Press Settings";return;}
@@ -41,23 +41,48 @@ public class Hub extends Screen {
     note="Stop your current server first";return false;
   }
   private void join(){if(pick())Host.join(this,Host.DOMAIN,null);}
+  private void rename(){
+    if(selected<0||selected>=servers.size())return;
+    renaming=true;rebuildWidgets();
+  }
+  private void saveRename(){
+    if(selected<0||selected>=servers.size())return;
+    String id=servers.get(selected)[0],name=renameBox.getValue().trim();if(name.isEmpty()||name.length()>32){note="Name must be 1 to 32 characters";return;}
+    renaming=false;note="Renaming server...";new Thread(()->{try{Admin.renameServer(id,name);note="Server renamed";load();}catch(Exception e){note="Rename failed: "+e.getMessage();}dirty=true;}).start();rebuildWidgets();
+  }
+  private void delete(){
+    if(selected<0||selected>=servers.size())return;
+    String id=servers.get(selected)[0];if(!deleteArmed.equals(id)){deleteArmed=id;note="Click Delete again to remove this server and its saved world";rebuildWidgets();return;}
+    deleteArmed="";note="Deleting server...";new Thread(()->{try{Admin.deleteServer(id);selected=-1;note="Server deleted";load();}catch(Exception e){note="Delete failed: "+e.getMessage();}dirty=true;}).start();rebuildWidgets();
+  }
   @Override protected void init(){
     if(!started){started=true;load();}
+    if(renaming){
+      int x=width/2-150,y=height/2-22;
+      renameBox=addRenderableWidget(new EditBox(font,x,y,300,20,Component.literal("server name")));
+      if(selected>=0&&selected<servers.size())renameBox.setValue(servers.get(selected)[1]);
+      addRenderableWidget(Ui.button("Save name",x,y+28,146,this::saveRename));
+      addRenderableWidget(Ui.button("Cancel",x+154,y+28,146,()->{renaming=false;rebuildWidgets();}));
+      return;
+    }
     off=Math.max(0,Math.min(off,servers.size()-fit()));
     for(int i=off;i<Math.min(servers.size(),off+fit());i++){int n=i;
       addRenderableWidget(Button.builder(Component.literal(servers.get(i)[1]),b->{if(selected==n)join();else{selected=n;rebuildWidgets();}}).bounds(width/2-152,32+(i-off)*36,304,36).build());}
-    int x=width/2-154,y=height-52;
-    Button j=addRenderableWidget(Ui.button("Join Server",x,y,100,this::join));
-    Button d=addRenderableWidget(Ui.button("Dashboard",x+104,y,100,()->{if(pick())go(new Dash(this));}));
-    j.active=d.active=selected>=0&&selected<servers.size();
-    addRenderableWidget(Ui.button("Create Server",x+208,y,100,()->go(new Ui.Create(this))));
-    addRenderableWidget(Ui.button("Settings",x,y+24,100,()->go(new Options(this))));
-    addRenderableWidget(Ui.button("Refresh",x+104,y+24,100,()->{selected=-1;load();rebuildWidgets();}));
-    addRenderableWidget(Ui.button("Back",x+208,y+24,100,this::onClose));
+    int x=width/2-183,y=height-54;
+    Button j=addRenderableWidget(Ui.button("Join",x,y,70,this::join));
+    Button d=addRenderableWidget(Ui.button("Dashboard",x+74,y,80,()->{if(pick())go(new Dash(this));}));
+    Button rn=addRenderableWidget(Ui.button("Rename",x+158,y,64,this::rename));
+    Button del=addRenderableWidget(Ui.button(deleteArmed.equals(selected>=0&&selected<servers.size()?servers.get(selected)[0]:"")?"Confirm":"Delete",x+226,y,64,this::delete));
+    addRenderableWidget(Ui.button("Create",x+294,y,72,()->go(new Ui.Create(this))));
+    boolean has=selected>=0&&selected<servers.size();j.active=d.active=rn.active=del.active=has;
+    int x2=width/2-154,y2=height-28;
+    addRenderableWidget(Ui.button("Settings",x2,y2,100,()->go(new Options(this))));
+    addRenderableWidget(Ui.button("Refresh",x2+104,y2,100,()->{selected=-1;deleteArmed="";load();rebuildWidgets();}));
+    addRenderableWidget(Ui.button("Back",x2+208,y2,100,this::onClose));
   }
   @Override public void extractRenderState(GuiGraphicsExtractor g){
     super.extractRenderState(g);
-    g.text(font,"CraftShare Servers",width/2-font.width("CraftShare Servers")/2,12,0xFFFFFFFF,true);
+    g.text(font,"CraftShare SERVERS",width/2-font.width("CraftShare SERVERS")/2,12,0xFFFFFFFF,true);
     var list=servers;
     for(int i=off;i<Math.min(list.size(),off+fit());i++){
       var sv=list.get(i);int x=width/2-152,y=32+(i-off)*36;
@@ -68,7 +93,8 @@ public class Hub extends Screen {
       g.text(font,font.plainSubstrByWidth(sv[1],260),x+38,y+4,0xFFFFFFFF,false);
       g.text(font,sv[2],x+38,y+17,sv[2].equals("Online")?0xFF55FF55:0xFF808080,false);
     }
-    g.text(font,note,width/2-font.width(note)/2,height-64,0xFFAAAAAA,false);
+    if(renaming){g.fill(width/2-165,height/2-40,width/2+165,height/2+52,0xEE101923);g.text(font,"RENAME SERVER",width/2-font.width("RENAME SERVER")/2,height/2-36,0xFF47D7C2,true);}
+    g.text(font,font.plainSubstrByWidth(note,width-40),width/2-font.width(font.plainSubstrByWidth(note,width-40))/2,height-72,0xFFAAAAAA,false);
   }
   @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){off=Math.max(0,off-(int)Math.signum(sy));rebuildWidgets();return true;}
   @Override public void tick(){if(dirty){dirty=false;rebuildWidgets();}}

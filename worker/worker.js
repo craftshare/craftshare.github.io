@@ -71,6 +71,25 @@ async function route(req,env){
   need(await roleOn(srv),403,"You are not on this server. Your ID: "+me.uuid);
   const suffix=srv==="state"?"":"-"+srv;
   const release=async()=>{const r=await fetch(`${api}/releases/tags/${srv}`,{headers:gh});need(r.ok,404,"No such server");return r.json();};
+  if(!upload&&path==="servers"&&m==="DELETE"){
+    need(await roleOn(srv)==="owner",403,"Only the server owner can delete it");
+    const current=await release();
+    const gone=await fetch(`${api}/releases/${current.id}`,{method:"DELETE",headers:gh});
+    need(gone.status===204,502,"GitHub could not delete the release");
+    const ref=await fetch(`${api}/git/refs/tags/${encodeURIComponent(srv)}`,{method:"DELETE",headers:gh});
+    need(ref.status===204||ref.status===404,502,"Release deleted, but GitHub could not remove its tag");
+    await q("DELETE FROM grants WHERE server=?",srv).run();
+    return new Response(null,{status:204});
+  }
+  const rename=path.match(/^releases\/(\d+)$/);
+  if(!upload&&rename&&m==="PATCH"){
+    need(await roleOn(srv)==="owner",403,"Only the server owner can rename it");
+    const current=await release();need(String(current.id)===rename[1],404,"No such server");
+    const {name}=await req.json();need(typeof name==="string"&&name.trim().length>0&&name.trim().length<=32,400,"Name must be 1 to 32 characters");
+    const r=await fetch(`${api}/releases/${current.id}`,{method:"PATCH",headers:{...gh,"Content-Type":"application/json"},body:JSON.stringify({name:name.trim()})});
+    need(r.ok,502,"GitHub could not rename the release");
+    return reply(await r.text(),r.status);
+  }
   const asset=path.match(/^releases\/assets\/(\d+)$/);
   let ok;
   if(upload){const up=path.match(/^releases\/(\d+)\/assets$/);ok=m==="POST"&&up&&String((await release()).id)===up[1];}
