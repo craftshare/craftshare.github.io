@@ -11,7 +11,8 @@ import java.util.function.Consumer;
 public class Dash extends Screen {
   record Row(String left,String right,Runnable go,Runnable view){Row(String l,String r,Runnable g){this(l,r,g,null);}}
   record Spot(int x,int y,int w,String t,int color,boolean row,Button b){}
-  private static final int GREY=0xFF52606D,BLUE=0xFF0967D2,RED=0xFFC93C3C,GREEN=0xFF2E8B57,ROW=0xFF3F4D5A,TAB=1,BG=0xFF33404D,TEAL=0xFF2DD4BF;
+  private static final int GREY=0xFF354555,BLUE=0xFF1778E5,RED=0xFFB93E51,GREEN=0xFF168C78,ROW=0xFF172532,TAB=1,BG=0xFF0C141D,TEAL=0xFF47D7C2;
+  private static final int CARD=0xFF111D28,MUTED=0xFF91A4B5,WHITE=0xFFEAF2F8;
   private static final String[] TABS={"Console","Files","Mods","Settings"};
   private final Screen back; private final List<Spot> spots=new ArrayList<>(); private List<Row> rows=List.of();
   private final Map<String,String> values=new HashMap<>();
@@ -22,8 +23,8 @@ public class Dash extends Screen {
   private static Path root(){return Host.BASE.resolve("server");}
   private int cw(){return Math.min(width-16,560);}
   private int cx(){return (width-cw())/2;}
-  private int top(){return tab>=3?72:tab==1?64:50;}
-  private int fit(){return Math.max(1,(height-top()-56)/22);}
+  private int top(){return tab>=3?136:tab==1?108:92;}
+  private int fit(){return Math.max(1,(height-top()-62)/28);}
   private void spot(int x,int y,int w,String t,int color,boolean row,Runnable r){
     spots.add(new Spot(x,y,w,t,color,row,addRenderableWidget(Ui.button(t,x,y,w,r))));
   }
@@ -48,18 +49,18 @@ public class Dash extends Screen {
   private void ask(String name,String value,Consumer<String> done){editName=name;typed=value;apply=done;redo();}
   @Override protected void init(){
     spots.clear();int x=cx(),w=cw(),end=x+w;
-    for(int i=0;i<TABS.length;i++){int n=i;spot(width/2-160+i*80,24,80,i==1?"File Manager":TABS[i],TAB,false,()->show(n));}
-    spot(end-188,2,60,"Start",BLUE,false,()->{note="Starting. Watch the Console";Host.startBackground(back);});
-    spot(end-124,2,60,"Restart",GREY,false,()->power("restart"));
-    spot(end-60,2,60,"Stop",RED,false,()->power("stop"));
+    for(int i=0;i<TABS.length;i++){int n=i;int tw=w/4;spot(x+i*tw,54,tw-5,i==1?"File Manager":TABS[i],TAB,false,()->show(n));}
+    spot(end-184,12,56,"Start",BLUE,false,()->{note="Starting. Watch the Console";Host.startBackground(back);});
+    spot(end-124,12,60,"Restart",GREY,false,()->power("restart"));
+    spot(end-60,12,60,"Stop",RED,false,()->power("stop"));
     if(tab>=3){
       String[] sub={"Server","Game rules","Performance","CraftShare","Backups"};
-      for(int i=0;i<5;i++){int n=i+3;spot(x+i*(w/5),48,w/5-2,sub[i],tab==n?BLUE:GREY,false,()->show(n));}
+      for(int i=0;i<5;i++){int n=i+3;spot(x+i*(w/5),84,w/5-3,sub[i],tab==n?BLUE:GREY,false,()->show(n));}
     }
     try{rows=build();}catch(Exception e){rows=List.of();note="Nothing to show yet. Start the server once";}
     off=Math.max(0,Math.min(off,rows.size()-fit()));
     for(int i=off;i<Math.min(rows.size(),off+fit());i++){
-      Row r=rows.get(i);int y=top()+(i-off)*22;
+      Row r=rows.get(i);int y=top()+(i-off)*28;
       int side=r.right().isEmpty()?0:54;
       Runnable main=side==0?r.go():r.view();
       spot(x,y,w-side,r.left(),ROW,true,()->{if(main!=null)main.run();});
@@ -101,7 +102,7 @@ public class Dash extends Screen {
           ask("a new line","",v->{try{lines.add(v);Files.write(f,lines);}catch(Exception e){note=e.getMessage();}});
         }));
       }else try(var list=Files.list(root().resolve(folder))){
-        for(Path p:list.sorted().toList()){
+        for(Path p:list.sorted(Comparator.comparing((Path p)->!Files.isDirectory(p)).thenComparing(p->p.getFileName().toString(),String.CASE_INSENSITIVE_ORDER)).toList()){
           String n=p.getFileName().toString(),rel=folder.isEmpty()?n:folder+"/"+n;
           if(Files.isDirectory(p))out.add(new Row(n+"/","",()->{folder=rel;off=0;redo();}));
           else{
@@ -225,29 +226,38 @@ public class Dash extends Screen {
   @Override public void extractRenderState(GuiGraphicsExtractor g){
     int x=cx(),w=cw(),end=x+w;
     g.fill(0,0,width,height,BG);
-    g.fill(0,0,width,24,0xFF1F2933);g.fill(0,24,width,44,0xFF3F4D5A);
-    if(apply!=null||tab==0||tab==2){g.fill(x,height-50,end-136,height-30,0xFF1F2933);g.fill(x,height-31,end-136,height-30,TEAL);}
+    g.fill(0,0,width,50,0xFF111C27);g.fill(0,49,width,50,0xFF1D2D3A);
+    g.fill(0,50,width,82,0xFF0F1923);g.fill(x,50,end,82,0xFF101B25);
+    g.fill(x,top()-8,end,height-48,CARD);
+    g.fill(x,top()-8,x+3,height-48,0xFF223444);
+    if(apply!=null||tab==0||tab==2){g.fill(x+8,height-48,end-136,height-28,0xFF0B131B);g.fill(x+8,height-29,end-136,height-28,TEAL);}
     super.extractRenderState(g);
-    g.text(font,"CraftShare",x,4,0xFFFFFFFF,true);
-    g.text(font,Host.hosting?"\u25cf Running":"\u25cf Not hosting",x,14,Host.hosting?0xFF5BE584:0xFF9AA5B1,false);
+    g.text(font,"CRAFTSHARE",x+2,8,WHITE,true);
+    g.text(font,"SERVER CONTROL",x+2,25,MUTED,false);
+    g.fill(x+2,39,x+8,45,Host.hosting?0xFF50D6A2:0xFF8192A1);
+    g.text(font,Host.hosting?"HOST ONLINE":"HOST OFFLINE",x+12,38,Host.hosting?0xFF8DE8BD:MUTED,false);
     for(var s:spots){
       boolean over=s.b().isHovered();
       if(s.color()==TAB){
-        boolean on=s.t().startsWith(TABS[Math.min(tab,3)])||(tab==1&&s.t().equals("File Manager"));
-        g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+20,over?0xFF52606D:0xFF3F4D5A);
-        g.text(font,s.t(),s.x()+(s.w()-font.width(s.t()))/2,s.y()+6,on?0xFFFFFFFF:0xFFB8C2CC,false);
-        if(on)g.fill(s.x()+8,s.y()+18,s.x()+s.w()-8,s.y()+20,TEAL);
+        boolean on=s.t().equals(tab==1?"File Manager":TABS[Math.min(tab,3)]);
+        g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+28,over?0xFF1A2A37:0xFF111C27);
+        int iy=s.y()+8,ix=s.x()+Math.max(10,(s.w()-font.width(s.t())-20)/2);
+        drawIcon(g,s.t(),ix,iy,on?TEAL:MUTED);
+        g.text(font,s.t(),ix+18,s.y()+10,on?WHITE:MUTED,false);
+        if(on){g.fill(s.x()+10,s.y()+26,s.x()+s.w()-10,s.y()+28,TEAL);g.fill(s.x()+10,s.y()+26,s.x()+s.w()-10,s.y()+27,0xFFB0FFF0);}
         continue;
       }
       if(!s.row()){
-        g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+20,s.color());
-        if(over)g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+20,0x30FFFFFF);
-        g.text(font,s.t(),s.x()+(s.w()-font.width(s.t()))/2,s.y()+6,0xFFFFFFFF,false);
+        int h=s.y()>=84&&tab>=3?24:22;
+        g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+h,s.color());
+        g.fill(s.x(),s.y()+h-1,s.x()+s.w(),s.y()+h,s.color()==BLUE?TEAL:0xFF263746);
+        if(over)g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+h,0x20FFFFFF);
+        g.text(font,s.t(),s.x()+(s.w()-font.width(s.t()))/2,s.y()+(h-9)/2,WHITE,false);
         continue;
       }
-      g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+22,over?0xFF515F6C:s.color()==GREEN?GREEN:ROW);
-      g.fill(s.x(),s.y()+21,s.x()+s.w(),s.y()+22,BG);
-      String name=s.t(),value="";int vc=0xFF9AA5B1,nc=name.equals("Delete")||name.equals("Sure?")?0xFFFF8A8A:0xFFE4E7EB,left=8;
+      g.fill(s.x()+5,s.y()+2,s.x()+s.w()-5,s.y()+26,over?0xFF1D3040:s.color()==GREEN?0xFF15352F:ROW);
+      g.fill(s.x()+5,s.y()+25,s.x()+s.w()-5,s.y()+26,0xFF20313E);
+      String name=s.t(),value="";int vc=MUTED,nc=name.equals("Delete")||name.equals("Sure?")?0xFFFF8A8A:WHITE,left=12;
       boolean main=s.x()==x;
       if(main&&open==null){
         int cut=tab==1?name.lastIndexOf("  ("):tab>=3?name.indexOf(": "):-1;
@@ -255,28 +265,37 @@ public class Dash extends Screen {
         if(tab==3||tab==4){name=name.replace('-',' ').replace('_',' ');name=Character.toUpperCase(name.charAt(0))+name.substring(1);}
         if(value.equals("true")){value="ON";vc=0xFF5BE584;}else if(value.equals("false")){value="OFF";vc=0xFFFF8A8A;}
         if(tab==1){
-          left=24;int ix=s.x()+8,iy=s.y()+5;
-          if(name.endsWith("/")){name=name.substring(0,name.length()-1);g.fill(ix,iy+1,ix+5,iy+3,0xFF9AA5B1);g.fill(ix,iy+3,ix+11,iy+11,0xFF9AA5B1);}
-          else{g.fill(ix+1,iy,ix+9,iy+12,0xFF9AA5B1);for(int k=3;k<10;k+=3)g.fill(ix+3,iy+k,ix+7,iy+k+1,ROW);}
+          left=32;int ix=s.x()+15,iy=s.y()+8;
+          if(name.endsWith("/")){name=name.substring(0,name.length()-1);drawIcon(g,"Folder",ix,iy,0xFFFFC96B);}
+          else drawIcon(g,"File",ix,iy,0xFF8FB5D1);
         }
       }
       int vw=value.isEmpty()?0:Math.min(font.width(value),s.w()/2);
       g.text(font,font.plainSubstrByWidth(name,s.w()-vw-left-14),s.x()+left,s.y()+7,nc,false);
-      if(vw>0)g.text(font,font.plainSubstrByWidth(value,vw),s.x()+s.w()-vw-10,s.y()+7,vc,false);
+      if(vw>0)g.text(font,font.plainSubstrByWidth(value,vw),s.x()+s.w()-vw-16,s.y()+10,vc,false);
     }
-    if(tab==1)g.text(font,font.plainSubstrByWidth("/ home / server / "+(open!=null?open:folder).replace("/"," / "),w),x,51,0xFFB8C2CC,false);
+    if(tab==1){
+      String crumb="SERVER FILES   /   "+(open!=null?open:folder).replace("/","   /   ");
+      g.text(font,font.plainSubstrByWidth(crumb,w-24),x+14,top()-22,0xFFB7C9D7,false);
+    }
     if(tab==0){
       var lines=Host.lines();int n=Math.max(1,(height-112)/11);
       off=Math.max(0,Math.min(off,lines.size()-n));
       int last=lines.size()-off,first=Math.max(0,last-n);
-      g.fill(x,50,end,height-54,0xFF131A20);
       for(int i=first;i<last;i++){
         String l=lines.get(i);
-        g.text(font,font.plainSubstrByWidth(l,w-12),x+6,55+(i-first)*11,l.contains("ERROR")?0xFFFF8A8A:l.contains("WARN")?0xFFFFD666:0xFFE4E7EB,false);
+        g.text(font,font.plainSubstrByWidth(l,w-24),x+14,top()+8+(i-first)*11,l.contains("ERROR")?0xFFFF8A8A:l.contains("WARN")?0xFFFFD666:0xFFE4E7EB,false);
       }
     }
     String msg=apply!=null?"Editing "+editName:String.valueOf(note==null?"Something went wrong":note);
-    g.text(font,font.plainSubstrByWidth(msg,w-270),x+80,9,0xFFFFD666,false);
+    g.text(font,font.plainSubstrByWidth(msg,w-300),x+96,36,0xFFFFD666,false);
+  }
+  private static void drawIcon(GuiGraphicsExtractor g,String label,int x,int y,int c){
+    if(label.equals("Console")){g.fill(x,y+1,x+13,y+12,c);g.fill(x+1,y+2,x+12,y+10,0xFF15222D);g.fill(x+3,y+4,x+5,y+6,c);g.fill(x+5,y+6,x+7,y+8,c);g.fill(x+8,y+8,x+11,y+9,c);}
+    else if(label.equals("File Manager")||label.equals("Folder")){g.fill(x+1,y+2,x+6,y+5,c);g.fill(x+1,y+4,x+13,y+12,c);g.fill(x+2,y+5,x+12,y+10,0xFF24313A);}
+    else if(label.equals("Mods")){g.fill(x+5,y,x+9,y+13,c);g.fill(x,y+5,x+14,y+9,c);g.fill(x+2,y+2,x+5,y+5,c);g.fill(x+9,y+9,x+12,y+12,c);}
+    else if(label.equals("Settings")){g.fill(x+5,y,x+9,y+13,c);g.fill(x,y+5,x+14,y+9,c);g.fill(x+3,y+3,x+11,y+11,0xFF15222D);g.fill(x+5,y+5,x+9,y+9,c);}
+    else if(label.equals("File")){g.fill(x+2,y,x+10,y+13,c);g.fill(x+4,y+3,x+8,y+4,0xFF253440);g.fill(x+4,y+6,x+8,y+7,0xFF253440);g.fill(x+4,y+9,x+8,y+10,0xFF253440);}
   }
   @Override public void onClose(){minecraft.gui.setScreen(back);}
 }
