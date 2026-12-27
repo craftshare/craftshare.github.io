@@ -16,10 +16,11 @@ public class Ui {
     public Status(Screen back){super(Component.literal("CraftShare"));this.back=back;}
     @Override protected void init(){line=addRenderableWidget(new StringWidget(0,height/2-20,width,20,Component.empty(),font));addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->open(new Dash(this))));addRenderableWidget(button("Hide",width/2+5,height/2+20,100,this::onClose));tick();}
     @Override public void tick(){center(line,Host.last,font,width);}
+    @Override public void extractRenderState(GuiGraphicsExtractor g){super.extractRenderState(g);if(Host.progressPct>=0){int x=width/2-150,y=height/2+2;g.fill(x,y,x+300,y+7,0xFF263746);g.fill(x,y,x+Host.progressPct*3,y+7,0xFF47D7C2);g.fill(x,y,x+Host.progressPct*3,y+2,0xFF9AFFF0);}}
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
   public static class Create extends Screen {
-    private final Screen back; private int type,ram=4; private boolean eula,importing=true; private String name="My server",source="FIX ME/server-1798327444229"; private EditBox box,path;
+    private final Screen back; private int type,ram=4; private boolean eula,importing=true,bedrock; private String name="My server",source="FIX ME/server-1798327444229"; private EditBox box,path;
     private static final String[] TYPES={"fabric","paper","purpur","spigot","bukkit","neoforge","quilt","forge"};
     public Create(Screen back){super(Component.literal("Create server"));this.back=back;}
     @Override protected void init(){
@@ -30,18 +31,28 @@ public class Ui {
       if(importing){
         path=addRenderableWidget(new EditBox(font,x,y+56,232,20,Component.literal("server folder")));path.setMaxLength(512);path.setValue(source);
         addRenderableWidget(button("Browse...",x+240,y+56,80,()->open(new Browse(this,path.getValue()))));
-        addRenderableWidget(new StringWidget(x,y+80,320,18,Component.literal("Purpur folder: server.jar and world/level.dat"),font));
-      }else addRenderableWidget(button("Server type: "+TYPES[type],x,y+56,320,()->{type=(type+1)%TYPES.length;rebuildWidgets();}));
-      int cy=y+104;
+      }else addRenderableWidget(button("Server type: "+TYPES[type],x,y+56,320,()->{type=(type+1)%TYPES.length;if(!List.of("paper","purpur","spigot","bukkit").contains(TYPES[type]))bedrock=false;rebuildWidgets();}));
+      boolean bedrockSupported=importing||List.of("paper","purpur","spigot","bukkit").contains(TYPES[type]);
+      Button bed=addRenderableWidget(button(bedrockSupported?"Bedrock crossplay  "+(bedrock?"ON":"OFF"):"Bedrock crossplay requires Paper/Purpur",x,y+82,320,()->{if(bedrockSupported){bedrock=!bedrock;rebuildWidgets();}}));bed.active=bedrockSupported;
+      if(bedrock)addRenderableWidget(new StringWidget(x,y+105,320,12,Component.literal("Create Playit Java + Bedrock tunnels once."),font));
+      int cy=y+120;
       addRenderableWidget(button("Memory  "+ram+" GB",x,cy,154,()->{ram=ram%12+2;rebuildWidgets();}));
       addRenderableWidget(button("EULA  "+(eula?"Accepted":"Required"),x+166,cy,154,()->{eula=!eula;rebuildWidgets();}));
       addRenderableWidget(button(importing?"Upload server":"Create server",x,cy+28,320,()->{
         if(!eula)return;
         String serverName=box.getValue().isBlank()?"My server":box.getValue();Path folder=Path.of(importing?path.getValue():"");boolean useImport=importing;int memory=ram;String loader=TYPES[type];
         Host.last=useImport?"Preparing server upload...":"Creating server...";open(new Status(back));
-        new Thread(()->{try{if(useImport)Admin.importPurpur(folder,memory,serverName);else Admin.create(loader,memory,serverName);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
+        boolean useBedrock=bedrock;new Thread(()->{try{if(useImport)Admin.importPurpur(folder,memory,serverName,useBedrock);else Admin.create(loader,memory,serverName,useBedrock);Host.status("Created! Join the server to start it.");}catch(Exception e){Host.status("Error: "+e.getMessage());}}).start();
       }));
       addRenderableWidget(button("Cancel",x,cy+54,320,this::onClose));
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g){
+      int x=width/2-160,y=Math.max(20,height/2-102);
+      g.fill(0,0,width,height,0xFF0B131B);g.fill(x-18,y-28,x+338,y+204,0xFF111D28);g.fill(x-18,y-28,x+338,y-26,0xFF47D7C2);
+      g.fill(x-18,y+8,x+338,y+9,0xFF263746);
+      super.extractRenderState(g);
+      g.text(font,"SERVER SETUP",x,y-19,0xFFEAF2F8,true);
+      g.text(font,"NAME",x,y+22,0xFF91A4B5,false);
     }
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }

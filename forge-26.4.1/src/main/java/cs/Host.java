@@ -26,6 +26,9 @@ public class Host {
   static final String DOMAIN=Settings.DOMAIN, CLIENT_ID=Settings.CLIENT_ID;
   static volatile boolean quitting;
   static volatile String last="Connecting...";
+  static volatile int progressPct=-1;
+  static volatile int progressEnd=100;
+  static void progress(String label,int percent){progressPct=Math.max(0,Math.min(100,percent));last=label+" "+progressPct+"%";}
   private static final ArrayDeque<String> LOG=new ArrayDeque<>();
   static synchronized void add(String x){LOG.add(x);if(LOG.size()>200)LOG.remove();}
   static synchronized List<String> lines(){return new ArrayList<>(LOG);}
@@ -94,7 +97,7 @@ public class Host {
   }
   static volatile Thread worker;
   static void login() throws Exception {if(token==null)token=Net.login();}
-  static void status(String s){last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
+  static void status(String s){progressPct=-1;last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
   static void connect(Screen parent,String addr){
     Minecraft mc=Minecraft.getInstance();
     mc.execute(()->{bypass=true;ConnectScreen.startConnecting(parent,mc,ServerAddress.parseString(addr),new ServerData("CraftShare",addr,ServerData.Type.OTHER),false,null);bypass=false;});
@@ -223,6 +226,11 @@ public class Host {
       try(var in=Files.newInputStream(p)){var b=new byte[65536];for(int n;(n=in.read(b))>0;)d.update(b,0,n);}}
     return HexFormat.of().formatHex(d.digest());
   }
+  static String fingerprint(List<Path> files) throws Exception {
+    var d=java.security.MessageDigest.getInstance("SHA-256");
+    for(Path p:files)d.update((name(p)+"\0"+Files.size(p)+"\0"+Files.getLastModifiedTime(p).to(java.util.concurrent.TimeUnit.NANOSECONDS)+"\0").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    return HexFormat.of().formatHex(d.digest());
+  }
   // make the local copy match the latest save, downloading only what changed
   static synchronized void sync() throws Exception {
     dir=BASE.resolve("server");
@@ -254,29 +262,55 @@ public class Host {
     }
   }
   static void upload(String id,String name,Path file) throws Exception {
+    var raw=HttpRequest.BodyPublishers.ofFile(file);long size=raw.contentLength();int start=progressPct,end=progressEnd;
+    HttpRequest.BodyPublisher body=raw;
+    if(start>=0&&size>0){
+      var monitored=(java.util.concurrent.Flow.Publisher<java.nio.ByteBuffer>)downstream->raw.subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>(){
+        long sent;
+        public void onSubscribe(java.util.concurrent.Flow.Subscription s){downstream.onSubscribe(s);}
+        public void onNext(java.nio.ByteBuffer b){sent+=b.remaining();progress("Uploading server",start+(int)((end-start)*Math.min(size,sent)/size));downstream.onNext(b);}
+        public void onError(Throwable t){downstream.onError(t);}
+        public void onComplete(){downstream.onComplete();}
+      });
+      body=HttpRequest.BodyPublishers.fromPublisher(monitored,size);
+    }
     text(req(Net.SERVICE+"/gh-upload"+"/releases/"+id+"/assets?name="+name)
-      .header("Content-Type","application/octet-stream").POST(HttpRequest.BodyPublishers.ofFile(file)).build());
+      .header("Content-Type","application/octet-stream").POST(body).build());
   }
   static synchronized void save() throws Exception {
     var rel=release();String id=rel.get("id").getAsString();
     var keep=new HashSet<String>();var man=new JsonArray();
     var old=assets(rel,"m-");
     Path tmp=BASE.resolve("up.tmp");
-    if(!old.isEmpty()){keep.add(old.get(0).get("name").getAsString());fetch(old.get(0),tmp);
-      for(var h:JsonParser.parseString(Files.readString(tmp)).getAsJsonArray())keep.add("b-"+h.getAsString()+".zip");}
-    for(var files:buckets()){
-      String h=hash(files), n="b-"+h+".zip";man.add(h);keep.add(n);
-      if(files.isEmpty()||!assets(rel,n).isEmpty())continue;
+    JsonArray previous=null;
+    if(!old.isEmpty()){keep.add(old.get(0).get("name").getAsString());fetch(old.get(0),tmp);previous=JsonParser.parseString(Files.readString(tmp)).getAsJsonArray();
+      for(var h:previous)keep.add("b-"+h.getAsString()+".zip");}
+    JsonObject cached=new JsonObject(),nextCache=new JsonObject();Path cacheFile=BASE.resolve("hash-cache.json");
+    try{if(Files.exists(cacheFile))cached=JsonParser.parseString(Files.readString(cacheFile)).getAsJsonObject();}catch(Exception ignored){}
+    var groups=buckets();var hashes=new ArrayList<String>();int index=0;
+    for(var files:groups){
+      String fp=fingerprint(files),key=String.valueOf(index);JsonObject entry=cached.has(key)&&cached.get(key).isJsonObject()?cached.getAsJsonObject(key):null;
+      String h=entry!=null&&entry.has("fingerprint")&&entry.has("hash")&&entry.get("fingerprint").getAsString().equals(fp)?entry.get("hash").getAsString():hash(files);
+      hashes.add(h);var saved=new JsonObject();saved.addProperty("fingerprint",fp);saved.addProperty("hash",h);nextCache.add(key,saved);progress("Checking changes",20+(++index*20/N));
+    }
+    index=0;
+    for(String h:hashes)man.add(h);
+    if(previous!=null&&previous.equals(man)){Files.writeString(cacheFile,nextCache.toString());progress("No changes to upload",100);return;}
+    for(var files:groups){
+      String h=hashes.get(index),n="b-"+h+".zip";keep.add(n);
+      if(files.isEmpty()||!assets(rel,n).isEmpty()){progress("Uploading server",40+(++index*55/N));continue;}
+      int start=40+(index*55/N),end=40+((index+1)*55/N);progressEnd=end;progress("Uploading server",start);
       try(var out=new ZipOutputStream(Files.newOutputStream(tmp))){
         for(Path p:files){out.putNextEntry(new ZipEntry(name(p)));Files.copy(p,out);}
       }
       for(var a:release().getAsJsonArray("assets")){var o=a.getAsJsonObject();
         if(o.get("name").getAsString().equals(n))text(req(API+repo+"/releases/assets/"+o.get("id").getAsString()).DELETE().build());}
-      upload(id,n,tmp);
+      upload(id,n,tmp);progress("Uploading server",40+(++index*55/N));
     }
-    String m="m-"+System.currentTimeMillis()+".json";keep.add(m);
-    Files.writeString(tmp,man.toString());upload(id,m,tmp);
+    String m="m-"+System.currentTimeMillis()+".json";keep.add(m);progressEnd=100;progress("Finishing upload",98);
+    Files.writeString(tmp,man.toString());upload(id,m,tmp);progress("Upload complete",100);
     for(var a:assets(release(),""))if(!keep.contains(a.get("name").getAsString()))text(req(API+repo+"/releases/assets/"+a.get("id").getAsString()).DELETE().build());
+    Files.writeString(cacheFile,nextCache.toString());
   }
   // relay.jar ships inside the mod: it shares the local port through e4mc, so it works with Purpur too
   static Process tunnel(String port) throws Exception {
@@ -300,6 +334,9 @@ public class Host {
     String made=s.has("version")?s.get("version").getAsString():"26.4.1";
     if(!made.equals(V))throw new IOException("This server needs Minecraft "+made);
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
+    boolean bedrock=s.has("bedrock")&&s.get("bedrock").getAsBoolean();if(bedrock)prepareBedrock(s);
+    Path geyserConfig=dir.resolve("plugins/Geyser-Spigot/config.yml");boolean bootstrapGeyser=bedrock&&!Files.exists(geyserConfig);
+    if(bedrock){var props=new ArrayList<>(Files.readAllLines(dir.resolve("server.properties")));propertyValue(props,"enforce-secure-profile","false");Files.write(dir.resolve("server.properties"),props);if(!bootstrapGeyser)configureBedrock();}
     status("Starting server...");
     Admin.onlyCreator(s);
     Extras.beforeStart(dir);
@@ -316,6 +353,7 @@ public class Host {
     cmd.add("nogui");
     cmd2=cmd;request=null;
     launch();
+    if(bootstrapGeyser){status("Preparing Geyser and Floodgate...");command("stop");proc.waitFor();log.join();configureBedrock();launch();}
     Files.writeString(BASE.resolve("dirty"),"");
     String port="25565";
     for(var x:Files.readAllLines(dir.resolve("server.properties")))if(x.startsWith("server-port="))port=x.substring(12).trim();
@@ -341,6 +379,30 @@ public class Host {
     if(proc!=null&&proc.isAlive()){closing=true;try{writeLock();}catch(Exception e){e.printStackTrace();}var o=proc.getOutputStream();o.write("stop\n".getBytes());o.flush();}
   }
   static String java(){return Path.of(System.getProperty("java.home"),"bin","java").toString();}
+  static void prepareBedrock(JsonObject server) throws Exception {
+    if(!server.has("bedrock")||!server.get("bedrock").getAsBoolean())return;
+    String loader=server.get("loader").getAsString();if(!List.of("paper","purpur","spigot","bukkit").contains(loader))throw new IOException("Bedrock compatibility currently requires Paper or Purpur");
+    Path plugins=dir.resolve("plugins");Files.createDirectories(plugins);
+    Path geyser=plugins.resolve("Geyser-Spigot.jar"),floodgate=plugins.resolve("floodgate-spigot.jar");
+    if(!Files.exists(geyser)){status("Downloading Geyser...");download("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot",geyser);}
+    if(!Files.exists(floodgate)){status("Downloading Floodgate...");download("https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot",floodgate);}
+  }
+  static void yamlValue(List<String> lines,String section,String key,String value){
+    int start=-1,end=lines.size();
+    for(int i=0;i<lines.size();i++)if(lines.get(i).matches("^"+java.util.regex.Pattern.quote(section)+":\\s*(#.*)?$")){start=i;break;}
+    if(start<0){lines.add(section+":");start=lines.size()-1;}
+    for(int i=start+1;i<lines.size();i++)if(!lines.get(i).isBlank()&&!lines.get(i).startsWith(" ")&&!lines.get(i).startsWith("#")){end=i;break;}
+    String prefix="  "+key+":";
+    for(int i=start+1;i<end;i++)if(lines.get(i).stripLeading().startsWith(key+":")){lines.set(i,prefix+" "+value);return;}
+    lines.add(end,prefix+" "+value);
+  }
+  static void configureBedrock() throws IOException {
+    Path config=dir.resolve("plugins/Geyser-Spigot/config.yml");if(!Files.isRegularFile(config))throw new IOException("Geyser did not create its configuration");
+    var lines=new ArrayList<>(Files.readAllLines(config));yamlValue(lines,"java","auth-type","floodgate");yamlValue(lines,"bedrock","address","0.0.0.0");yamlValue(lines,"bedrock","port","19132");Files.write(config,lines);
+  }
+  static void propertyValue(List<String> lines,String key,String value){
+    String prefix=key+"=";for(int i=0;i<lines.size();i++)if(lines.get(i).startsWith(prefix)){lines.set(i,prefix+value);return;}lines.add(prefix+value);
+  }
   static void exec(Path in,String... c) throws Exception {
     if(new ProcessBuilder(c).directory(in.toFile()).inheritIO().start().waitFor()!=0)throw new IOException("Installer failed");
   }

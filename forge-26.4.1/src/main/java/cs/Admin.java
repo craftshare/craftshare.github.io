@@ -3,6 +3,7 @@ import com.google.gson.*;
 import net.minecraft.client.Minecraft;
 import java.io.*;
 import java.net.http.*;
+import java.nio.channels.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
@@ -83,7 +84,9 @@ public class Admin {
     var rel=JsonParser.parseString(r.body()).getAsJsonObject();
     return !Host.assets(rel,"server").isEmpty()||!Host.assets(rel,"m-").isEmpty();
   }
-  static void create(String loader,int ram,String name) throws Exception {
+  static void create(String loader,int ram,String name) throws Exception {create(loader,ram,name,false);}
+  static void create(String loader,int ram,String name,boolean bedrock) throws Exception {
+    if(bedrock&&!List.of("paper","purpur","spigot","bukkit").contains(loader))throw new IOException("Bedrock compatibility currently requires Paper or Purpur");
     Host.login();Host.repo="";
     if(!Host.select("state-"+System.currentTimeMillis()))throw new IOException("Stop your current server first");
     var body=new JsonObject();body.addProperty("tag_name",Host.server);body.addProperty("name",name);
@@ -91,8 +94,10 @@ public class Admin {
     if(r.statusCode()>=300)throw new IOException(r.body());
     var u=Minecraft.getInstance().getUser();
     Files.createDirectories(Host.BASE);Path z=Host.BASE.resolve("new.zip");
+    var settings=new JsonObject();settings.addProperty("loader",loader);settings.addProperty("ram",ram);settings.addProperty("version",Host.V);settings.addProperty("bedrock",bedrock);
+    var owner=new JsonObject();owner.addProperty("uuid",u.getProfileId().toString());owner.addProperty("name",u.getName());settings.add("owner",owner);
     try(var out=new ZipOutputStream(Files.newOutputStream(z))){
-      for(var f:Map.of("craftshare-server.json","{\"loader\":\""+loader+"\",\"ram\":"+ram+",\"version\":\""+Host.V+"\",\"owner\":{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\"}}",
+      for(var f:Map.of("craftshare-server.json",settings.toString(),
           "eula.txt","eula=true\n","server.properties","motd=Our server\n",
           "ops.json","[{\"uuid\":\""+u.getProfileId()+"\",\"name\":\""+u.getName()+"\",\"level\":4}]").entrySet()){
         out.putNextEntry(new ZipEntry(f.getKey()));out.write(f.getValue().getBytes());
@@ -101,30 +106,39 @@ public class Admin {
     Host.upload(Host.release().get("id").getAsString(),"server-"+System.currentTimeMillis()+".zip",z);
     Files.writeString(Host.BASE.resolve("creator"),"");
   }
-  static void importPurpur(Path source,int ram,String name) throws Exception {
+  static void importPurpur(Path source,int ram,String name) throws Exception {importPurpur(source,ram,name,false);}
+  static void importPurpur(Path source,int ram,String name,boolean bedrock) throws Exception {
     source=source.toAbsolutePath().normalize();
     if(!Files.isDirectory(source)||!Files.isRegularFile(source.resolve("server.jar"))||!Files.isRegularFile(source.resolve("world/level.dat")))
       throw new IOException("Choose the Purpur server folder with server.jar and world/level.dat");
+    Host.progress("Scanning server",0);
+    Path lockFile=source.resolve("world/session.lock");
+    if(Files.exists(lockFile))try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.READ,StandardOpenOption.WRITE)){
+      FileLock lock;try{lock=channel.tryLock();}catch(OverlappingFileLockException e){lock=null;}
+      if(lock==null)throw new IOException("Stop the Purpur server before importing its world");lock.release();
+    }
     Host.login();Host.repo="";
     if(!Host.select("state-"+System.currentTimeMillis()))throw new IOException("Stop your current server first");
     Path root=source,dest=Host.BASE.resolve("server");Files.createDirectories(dest);Host.dir=dest;
     var u=Minecraft.getInstance().getUser();
-    var settings=new JsonObject();settings.addProperty("loader","purpur");settings.addProperty("ram",ram);settings.addProperty("version",Host.V);
+    var settings=new JsonObject();settings.addProperty("loader","purpur");settings.addProperty("ram",ram);settings.addProperty("version",Host.V);settings.addProperty("bedrock",bedrock);
     var owner=new JsonObject();owner.addProperty("uuid",u.getProfileId().toString());owner.addProperty("name",u.getName());settings.add("owner",owner);
-    try(var walk=Files.walk(root)){
-      for(Path p:walk.filter(Files::isRegularFile).sorted().toList()){
-        String n=root.relativize(p).toString().replace('\\','/');
-        if(n.equals("craftshare-server.json")||n.equals("eula.txt"))continue;
-        if(n.startsWith("logs/")||n.startsWith("cache/")||n.startsWith("libraries/")||n.startsWith("versions/")||n.startsWith("plugins/.paper-remapped/")||n.equals("app-cds.jsa")||n.endsWith("session.lock")||n.equals("server.jar"))continue;
-        Path to=dest.resolve(n).normalize();if(!to.startsWith(dest))throw new IOException("Unsafe server path: "+n);
-        Files.createDirectories(to.getParent());Files.copy(p,to,StandardCopyOption.REPLACE_EXISTING);
+    List<Path> files;try(var walk=Files.walk(root)){files=walk.filter(Files::isRegularFile).sorted().toList();}
+    files=files.stream().filter(p->{String n=root.relativize(p).toString().replace('\\','/');return !n.equals("craftshare-server.json")&&!n.equals("eula.txt")&&!n.startsWith("logs/")&&!n.startsWith("cache/")&&!n.startsWith("libraries/")&&!n.startsWith("versions/")&&!n.startsWith("plugins/.paper-remapped/")&&!n.equals("app-cds.jsa")&&!n.endsWith("session.lock")&&!n.equals("server.jar");}).toList();
+    long total=0;for(Path p:files)total+=Files.size(p);long copied=0,lastUpdate=0;Host.progress("Copying server",0);
+    for(Path p:files){
+      String n=root.relativize(p).toString().replace('\\','/');Path to=dest.resolve(n).normalize();if(!to.startsWith(dest))throw new IOException("Unsafe server path: "+n);
+      Files.createDirectories(to.getParent());
+      try(var in=Files.newInputStream(p);var out=Files.newOutputStream(to)){
+        byte[] buf=new byte[1024*1024];for(int len;(len=in.read(buf))>=0;){if(len==0)continue;out.write(buf,0,len);copied+=len;
+          long now=System.nanoTime();if(now-lastUpdate>250_000_000L){Host.progress("Copying server",total==0?20:2+(int)(copied*18/total));lastUpdate=now;}}
       }
     }
     Files.writeString(dest.resolve("craftshare-server.json"),settings.toString());Files.writeString(dest.resolve("eula.txt"),"eula=true\n");
     var body=new JsonObject();body.addProperty("tag_name",Host.server);body.addProperty("name",name);
     var r=Host.HTTP.send(Host.req(Host.API+Host.repo+"/releases").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
     if(r.statusCode()>=300)throw new IOException(r.body());
-    Host.status("Uploading server in smaller parts...");Host.save();
+    for(int attempt=1;;attempt++)try{Host.save();break;}catch(IOException e){if(attempt>=3)throw e;Host.status("Upload interrupted; retrying ("+attempt+"/2)...");Thread.sleep(2000L*attempt);}
     Files.writeString(Host.BASE.resolve("creator"),"");
   }
   static void renameServer(String id,String name) throws Exception {

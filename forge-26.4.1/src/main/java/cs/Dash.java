@@ -23,6 +23,11 @@ public class Dash extends Screen {
   private static Path root(){return Host.BASE.resolve("server");}
   private int cw(){return Math.min(width-16,560);}
   private int cx(){return (width-cw())/2;}
+  private String tabName(int i){
+    if(i==1)return "File Manager";
+    if(i==2)try{return plugins(loader())?"Plugins":"Mods";}catch(Exception ignored){return "Mods";}
+    return TABS[i];
+  }
   private int top(){return tab>=3?136:tab==1?108:92;}
   private int fit(){return Math.max(1,(height-top()-62)/28);}
   private void spot(int x,int y,int w,String t,int color,boolean row,Runnable r){
@@ -49,7 +54,7 @@ public class Dash extends Screen {
   private void ask(String name,String value,Consumer<String> done){editName=name;typed=value;apply=done;redo();}
   @Override protected void init(){
     spots.clear();int x=cx(),w=cw(),end=x+w;
-    for(int i=0;i<TABS.length;i++){int n=i;int tw=w/4;spot(x+i*tw,54,tw-5,i==1?"File Manager":TABS[i],TAB,false,()->show(n));}
+    for(int i=0;i<TABS.length;i++){int n=i;int tw=w/4;spot(x+i*tw,54,tw-5,tabName(i),TAB,false,()->show(n));}
     spot(end-184,12,56,"Start",BLUE,false,()->{note="Starting. Watch the Console";Host.startBackground(back);});
     spot(end-124,12,60,"Restart",GREY,false,()->power("restart"));
     spot(end-60,12,60,"Stop",RED,false,()->power("stop"));
@@ -239,7 +244,7 @@ public class Dash extends Screen {
     for(var s:spots){
       boolean over=s.b().isHovered();
       if(s.color()==TAB){
-        boolean on=s.t().equals(tab==1?"File Manager":TABS[Math.min(tab,3)]);
+        boolean on=s.t().equals(tabName(Math.min(tab,3)));
         g.fill(s.x(),s.y(),s.x()+s.w(),s.y()+28,over?0xFF1A2A37:0xFF111C27);
         int iy=s.y()+8,ix=s.x()+Math.max(10,(s.w()-font.width(s.t())-20)/2);
         drawIcon(g,s.t(),ix,iy,on?TEAL:MUTED);
@@ -293,7 +298,7 @@ public class Dash extends Screen {
   private static void drawIcon(GuiGraphicsExtractor g,String label,int x,int y,int c){
     if(label.equals("Console")){g.fill(x,y+1,x+13,y+12,c);g.fill(x+1,y+2,x+12,y+10,0xFF15222D);g.fill(x+3,y+4,x+5,y+6,c);g.fill(x+5,y+6,x+7,y+8,c);g.fill(x+8,y+8,x+11,y+9,c);}
     else if(label.equals("File Manager")||label.equals("Folder")){g.fill(x+1,y+2,x+6,y+5,c);g.fill(x+1,y+4,x+13,y+12,c);g.fill(x+2,y+5,x+12,y+10,0xFF24313A);}
-    else if(label.equals("Mods")){g.fill(x+5,y,x+9,y+13,c);g.fill(x,y+5,x+14,y+9,c);g.fill(x+2,y+2,x+5,y+5,c);g.fill(x+9,y+9,x+12,y+12,c);}
+    else if(label.equals("Mods")||label.equals("Plugins")){g.fill(x+5,y,x+9,y+13,c);g.fill(x,y+5,x+14,y+9,c);g.fill(x+2,y+2,x+5,y+5,c);g.fill(x+9,y+9,x+12,y+12,c);}
     else if(label.equals("Settings")){g.fill(x+5,y,x+9,y+13,c);g.fill(x,y+5,x+14,y+9,c);g.fill(x+3,y+3,x+11,y+11,0xFF15222D);g.fill(x+5,y+5,x+9,y+9,c);}
     else if(label.equals("File")){g.fill(x+2,y,x+10,y+13,c);g.fill(x+4,y+3,x+8,y+4,0xFF253440);g.fill(x+4,y+6,x+8,y+7,0xFF253440);g.fill(x+4,y+9,x+8,y+10,0xFF253440);}
   }

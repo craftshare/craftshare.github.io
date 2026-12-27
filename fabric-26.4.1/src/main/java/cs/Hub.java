@@ -34,7 +34,9 @@ public class Hub extends Screen {
   }
   private void go(Screen s){minecraft.gui.setScreen(s);}
   static Button tip(Button b,String t){b.setTooltip(Tooltip.create(Component.literal(t)));return b;}
-  private int fit(){return Math.max(1,(height-96)/36);}
+  private int cardW(){return Math.min(400,width-32);}
+  private int cardX(){return (width-cardW())/2;}
+  private int fit(){return Math.max(1,(height-168)/64);}
   private boolean pick(){
     if(selected<0||selected>=servers.size())return false;
     if(Host.select(servers.get(selected)[0]))return true;
@@ -66,14 +68,16 @@ public class Hub extends Screen {
       return;
     }
     off=Math.max(0,Math.min(off,servers.size()-fit()));
+    int cardX=cardX(),cardW=cardW();
     for(int i=off;i<Math.min(servers.size(),off+fit());i++){int n=i;
-      addRenderableWidget(Button.builder(Component.literal(servers.get(i)[1]),b->{if(selected==n)join();else{selected=n;rebuildWidgets();}}).bounds(width/2-152,32+(i-off)*36,304,36).build());}
-    int x=width/2-183,y=height-54;
-    Button j=addRenderableWidget(Ui.button("Join",x,y,70,this::join));
-    Button d=addRenderableWidget(Ui.button("Dashboard",x+74,y,80,()->{if(pick())go(new Dash(this));}));
-    Button rn=addRenderableWidget(Ui.button("Rename",x+158,y,64,this::rename));
-    Button del=addRenderableWidget(Ui.button(deleteArmed.equals(selected>=0&&selected<servers.size()?servers.get(selected)[0]:"")?"Confirm":"Delete",x+226,y,64,this::delete));
-    addRenderableWidget(Ui.button("Create",x+294,y,72,()->go(new Ui.Create(this))));
+      addRenderableWidget(Button.builder(Component.empty(),b->{if(selected==n)join();else{selected=n;deleteArmed="";rebuildWidgets();}}).bounds(cardX,50+(i-off)*64,cardW,56).build());}
+    boolean compact=width<400;int x=compact?(width-268)/2:width/2-183,y=height-54;
+    int wJoin=compact?48:70,wDash=compact?54:80,wRename=compact?56:64,wDelete=compact?44:64,wCreate=compact?50:72;
+    Button j=addRenderableWidget(Ui.button("Join",x,y,wJoin,this::join));
+    Button d=addRenderableWidget(Ui.button(compact?"Dash":"Dashboard",x+wJoin+4,y,wDash,()->{if(pick())go(new Dash(this));}));
+    Button rn=addRenderableWidget(Ui.button("Rename",x+wJoin+wDash+8,y,wRename,this::rename));
+    Button del=addRenderableWidget(Ui.button(deleteArmed.equals(selected>=0&&selected<servers.size()?servers.get(selected)[0]:"")?"Confirm":compact?"Del":"Delete",x+wJoin+wDash+wRename+12,y,wDelete,this::delete));
+    addRenderableWidget(Ui.button("Create",x+wJoin+wDash+wRename+wDelete+16,y,wCreate,()->go(new Ui.Create(this))));
     boolean has=selected>=0&&selected<servers.size();j.active=d.active=rn.active=del.active=has;
     int x2=width/2-154,y2=height-28;
     addRenderableWidget(Ui.button("Settings",x2,y2,100,()->go(new Options(this))));
@@ -81,19 +85,28 @@ public class Hub extends Screen {
     addRenderableWidget(Ui.button("Back",x2+208,y2,100,this::onClose));
   }
   @Override public void extractRenderState(GuiGraphicsExtractor g){
+    g.fill(0,0,width,height,0xFF0B131B);g.fill(0,0,width,42,0xFF111D28);g.fill(0,41,width,42,0xFF263746);
+    if(renaming){g.fill(0,0,width,height,0x99000000);g.fill(width/2-172,height/2-56,width/2+172,height/2+62,0xFF111D28);}
     super.extractRenderState(g);
-    g.text(font,"CraftShare SERVERS",width/2-font.width("CraftShare SERVERS")/2,12,0xFFFFFFFF,true);
+    g.text(font,"CRAFTSHARE",width/2-font.width("CRAFTSHARE")/2,8,0xFFEAF2F8,true);
+    g.text(font,"SHARED SERVERS",width/2-font.width("SHARED SERVERS")/2,25,0xFF91A4B5,false);
     var list=servers;
     for(int i=off;i<Math.min(list.size(),off+fit());i++){
-      var sv=list.get(i);int x=width/2-152,y=32+(i-off)*36;
-      if(i==selected)g.fill(x-1,y-1,x+305,y+37,0xFFFFFFFF);
-      g.fill(x,y,x+304,y+36,0xFF000000);
-      g.fill(x+2,y+2,x+34,y+34,0xFF4E7A35);
-      g.text(font,sv[1].isEmpty()?"?":sv[1].substring(0,1).toUpperCase(),x+15,y+14,0xFFFFFFFF,true);
-      g.text(font,font.plainSubstrByWidth(sv[1],260),x+38,y+4,0xFFFFFFFF,false);
-      g.text(font,sv[2],x+38,y+17,sv[2].equals("Online")?0xFF55FF55:0xFF808080,false);
+      var sv=list.get(i);int x=cardX(),w=cardW(),y=50+(i-off)*64;
+      boolean online=sv[2].equals("Online"),offline=sv[2].startsWith("Offline");g.fill(x,y,x+w,y+56,i==selected?0xFF1B3340:0xFF141E28);
+      g.fill(x,y,x+3,y+56,i==selected?0xFF47D7C2:0xFF263746);
+      g.fill(x+7,y+4,x+55,y+52,0xFF243746);g.fill(x+10,y+8,x+52,y+48,0xFF1B2A36);
+      g.fill(x+15,y+13,x+47,y+21,0xFF376477);g.fill(x+15,y+25,x+47,y+33,0xFF376477);g.fill(x+15,y+37,x+47,y+43,0xFF376477);
+      g.fill(x+18,y+16,x+21,y+19,0xFF70D6A2);g.fill(x+18,y+28,x+21,y+31,online?0xFF70D6A2:0xFF738392);g.fill(x+18,y+39,x+21,y+42,0xFF738392);
+      g.text(font,"Minecraft Server",x+64,y+5,0xFF91A4B5,false);
+      g.text(font,font.plainSubstrByWidth(sv[1],w-165),x+64,y+19,0xFFEAF2F8,true);
+      int statusColor=online?0xFF71D6A2:offline?0xFF91A4B5:0xFFFFC96B;
+      String detail=online?"Online  •  Select to join":offline?"Offline  •  Select to start":sv[2];
+      g.text(font,detail,x+64,y+39,statusColor,false);
+      String state=online?"ONLINE":offline?"OFFLINE":"CHECKING";g.text(font,state,x+w-82,y+9,statusColor,true);
+      int bx=x+w-28,by=y+31;for(int h=0;h<4;h++){int bh=4+h*3;g.fill(bx+h*5,by+12-bh,bx+h*5+3,by+12,online?0xFF55D987:offline?0xFF526170:0xFFFFC96B);}
     }
-    if(renaming){g.fill(width/2-165,height/2-40,width/2+165,height/2+52,0xEE101923);g.text(font,"RENAME SERVER",width/2-font.width("RENAME SERVER")/2,height/2-36,0xFF47D7C2,true);}
+    if(renaming)g.text(font,"RENAME SERVER",width/2-font.width("RENAME SERVER")/2,height/2-48,0xFF47D7C2,true);
     g.text(font,font.plainSubstrByWidth(note,width-40),width/2-font.width(font.plainSubstrByWidth(note,width-40))/2,height-72,0xFFAAAAAA,false);
   }
   @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){off=Math.max(0,off-(int)Math.signum(sy));rebuildWidgets();return true;}
@@ -108,7 +121,7 @@ public class Hub extends Screen {
       addRenderableWidget(Ui.button(guide?"Show settings":"Show install guide",x,8,300,()->{guide=!guide;rebuildWidgets();}));
       status=null;
       if(guide){
-        String[] lines={"JOIN: get the group link from its owner,","paste it in Settings and press Join group.","The owner then adds your username.","CREATE: you need free GitHub and Cloudflare","accounts. Press Copy setup guide in Settings.","Only join people you trust: their server","files and mods run on your PC."};
+        String[] lines={"JOIN: get the group link from its owner,","paste it in Settings and press Join group.","The owner then adds your username.","CREATE: you need free GitHub and Cloudflare","accounts. Press Copy setup guide in Settings.","Only join people you trust: their server","plugins and mods run on your PC."};
         for(int i=0;i<lines.length;i++)addRenderableWidget(new StringWidget(x,34+i*12,300,10,Component.literal(lines[i]),font));
       }else{
         addRenderableWidget(Hub.tip(Ui.button("Sign in / copy my ID",x,34,300,Net::test),"Checks your Minecraft account with the CraftShare service"));
