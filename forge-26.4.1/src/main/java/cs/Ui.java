@@ -56,6 +56,21 @@ public class Ui {
     }
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
+  public static class ServerOptions extends Screen {
+    private final Screen back;private final String id,name;private Boolean bedrock;private boolean loading=true,saving;private String note="Loading saved server settings...";private Button toggle;
+    public ServerOptions(Screen back,String id,String name){super(Component.literal("Server options"));this.back=back;this.id=id;this.name=name;}
+    @Override protected void init(){
+      int x=width/2-160,y=height/2-70;
+      addRenderableWidget(new StringWidget(x,y-32,320,20,Component.literal(name),font));
+      toggle=addRenderableWidget(button("Loading Bedrock setting...",x,y,320,()->change()));toggle.active=false;
+      addRenderableWidget(button("Back",x,y+76,320,this::onClose));
+      if(loading)new Thread(()->{try{boolean current=Admin.bedrockEnabled(id);minecraft.execute(()->{bedrock=current;loading=false;note=current?"Bedrock is enabled; Geyser and Floodgate install at next host start.":"Bedrock is disabled.";refresh();});}catch(Exception e){minecraft.execute(()->{loading=false;note="Could not load setting: "+e.getMessage();refresh();});}} ,"craftshare-server-options").start();
+    }
+    private void change(){if(loading||saving||bedrock==null)return;boolean next=!bedrock;saving=true;refresh();new Thread(()->{try{Admin.setBedrock(id,next);minecraft.execute(()->{bedrock=next;saving=false;note=next?"Saved. Geyser and Floodgate install when the server next starts.":"Saved. Managed Geyser and Floodgate will be disabled at next start.";refresh();});}catch(Exception e){minecraft.execute(()->{saving=false;note="Could not save: "+e.getMessage();refresh();});}},"craftshare-bedrock-setting").start();}
+    private void refresh(){if(toggle!=null){toggle.setMessage(Component.literal(loading?"Loading Bedrock setting...":"Bedrock compatibility  ["+(Boolean.TRUE.equals(bedrock)?"x":" ")+"]"));toggle.active=!loading&&!saving&&bedrock!=null;}}
+    @Override public void extractRenderState(GuiGraphicsExtractor g){int x=width/2-178,y=height/2-104;g.fill(0,0,width,height,0xFF0B131B);g.fill(x,y,x+356,y+192,0xFF111D28);g.fill(x,y,x+356,y+2,0xFF47D7C2);super.extractRenderState(g);g.text(font,"SERVER OPTIONS",width/2-font.width("SERVER OPTIONS")/2,y+16,0xFFEAF2F8,true);String shown=font.plainSubstrByWidth(note,320);g.text(font,shown,width/2-font.width(shown)/2,y+118,0xFF91A4B5,false);if(Boolean.TRUE.equals(bedrock)){String hint="Playit Java and Bedrock tunnels need one-time setup.";g.text(font,hint,width/2-font.width(hint)/2,y+140,0xFF91A4B5,false);}}
+    @Override public void onClose(){minecraft.gui.setScreen(back);}
+  }
   private static class Browse extends Screen {
     private final Create parent;private Path folder;private List<Path> dirs=List.of();private int off;private String error="";
     Browse(Create parent,String initial){super(Component.literal("Choose server folder"));this.parent=parent;Path p;try{p=Path.of(initial).toAbsolutePath().normalize();if(!java.nio.file.Files.isDirectory(p))p=Path.of("").toAbsolutePath().normalize();}catch(Exception e){p=Path.of("").toAbsolutePath().normalize();}folder=p;refresh();}

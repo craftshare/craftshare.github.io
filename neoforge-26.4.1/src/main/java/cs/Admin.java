@@ -141,6 +141,26 @@ public class Admin {
     for(int attempt=1;;attempt++)try{Host.save();break;}catch(IOException e){if(attempt>=3)throw e;Host.status("Upload interrupted; retrying ("+attempt+"/2)...");Thread.sleep(2000L*attempt);}
     Files.writeString(Host.BASE.resolve("creator"),"");
   }
+  static JsonObject selectedSettings(String id) throws Exception {
+    if(Host.busy)throw new IOException("Stop hosting before changing server options");
+    Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop hosting before changing server options");
+    if(!exists())throw new IOException("This server has no uploaded files yet");
+    Host.sync();return JsonParser.parseString(Files.readString(Host.dir.resolve("craftshare-server.json"))).getAsJsonObject();
+  }
+  static boolean bedrockEnabled(String id) throws Exception {
+    JsonObject s=selectedSettings(id);return s.has("bedrock")&&s.get("bedrock").getAsBoolean();
+  }
+  static void setBedrock(String id,boolean enabled) throws Exception {
+    Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop hosting before changing server options");
+    JsonObject role=Host.json(Net.SERVICE+"/role?server="+java.net.URLEncoder.encode(id,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+    if(!role.get("role").getAsString().equals("owner"))throw new IOException("Only the server owner can change Bedrock compatibility");
+    JsonObject s=selectedSettings(id);String loader=s.get("loader").getAsString();
+    if(enabled&&!List.of("paper","purpur","spigot","bukkit").contains(loader))throw new IOException("Bedrock compatibility requires Paper or Purpur");
+    if(s.has("bedrock")&&s.get("bedrock").getAsBoolean()==enabled)return;
+    s.addProperty("bedrock",enabled);Files.writeString(Host.dir.resolve("craftshare-server.json"),s.toString());
+    if(!enabled)Host.disableBedrock();
+    Host.save();
+  }
   static void renameServer(String id,String name) throws Exception {
     if(name.isBlank()||name.length()>32)throw new IOException("Name must be 1 to 32 characters");
     Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop your current server first");

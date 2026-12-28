@@ -334,7 +334,7 @@ public class Host {
     String made=s.has("version")?s.get("version").getAsString():"26.4.1";
     if(!made.equals(V))throw new IOException("This server needs Minecraft "+made);
     if(!Files.exists(dir.resolve(".installed"))){status("Installing "+loader+"...");install(loader);Files.createFile(dir.resolve(".installed"));}
-    boolean bedrock=s.has("bedrock")&&s.get("bedrock").getAsBoolean();if(bedrock)prepareBedrock(s);
+    boolean bedrock=s.has("bedrock")&&s.get("bedrock").getAsBoolean();if(bedrock)prepareBedrock(s);else disableBedrock();
     Path geyserConfig=dir.resolve("plugins/Geyser-Spigot/config.yml");boolean bootstrapGeyser=bedrock&&!Files.exists(geyserConfig);
     if(bedrock){var props=new ArrayList<>(Files.readAllLines(dir.resolve("server.properties")));propertyValue(props,"enforce-secure-profile","false");Files.write(dir.resolve("server.properties"),props);if(!bootstrapGeyser)configureBedrock();}
     status("Starting server...");
@@ -384,8 +384,16 @@ public class Host {
     String loader=server.get("loader").getAsString();if(!List.of("paper","purpur","spigot","bukkit").contains(loader))throw new IOException("Bedrock compatibility currently requires Paper or Purpur");
     Path plugins=dir.resolve("plugins");Files.createDirectories(plugins);
     Path geyser=plugins.resolve("Geyser-Spigot.jar"),floodgate=plugins.resolve("floodgate-spigot.jar");
+    if(!Files.exists(geyser)&&Files.exists(plugins.resolve("Geyser-Spigot.jar.disabled")))Files.move(plugins.resolve("Geyser-Spigot.jar.disabled"),geyser);
+    if(!Files.exists(floodgate)&&Files.exists(plugins.resolve("floodgate-spigot.jar.disabled")))Files.move(plugins.resolve("floodgate-spigot.jar.disabled"),floodgate);
     if(!Files.exists(geyser)){status("Downloading Geyser...");download("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot",geyser);}
     if(!Files.exists(floodgate)){status("Downloading Floodgate...");download("https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot",floodgate);}
+    Files.writeString(plugins.resolve(".craftshare-bedrock-managed"),"enabled\n");
+  }
+  static void disableBedrock() throws IOException {
+    Path plugins=dir.resolve("plugins"),marker=plugins.resolve(".craftshare-bedrock-managed");if(!Files.exists(marker))return;
+    for(String n:List.of("Geyser-Spigot.jar","floodgate-spigot.jar")){Path jar=plugins.resolve(n);if(Files.exists(jar))Files.move(jar,plugins.resolve(n+".disabled"),StandardCopyOption.REPLACE_EXISTING);}
+    Files.deleteIfExists(marker);
   }
   static void yamlValue(List<String> lines,String section,String key,String value){
     int start=-1,end=lines.size();

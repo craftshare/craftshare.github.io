@@ -47,6 +47,7 @@ public class Hub extends Screen {
     if(selected<0||selected>=servers.size())return;
     renaming=true;rebuildWidgets();
   }
+  private void options(){if(selected<0||selected>=servers.size())return;go(new Ui.ServerOptions(this,servers.get(selected)[0],servers.get(selected)[1]));}
   private void saveRename(){
     if(selected<0||selected>=servers.size())return;
     String id=servers.get(selected)[0],name=renameBox.getValue().trim();if(name.isEmpty()||name.length()>32){note="Name must be 1 to 32 characters";return;}
@@ -71,14 +72,15 @@ public class Hub extends Screen {
     int cardX=cardX(),cardW=cardW();
     for(int i=off;i<Math.min(servers.size(),off+fit());i++){int n=i;
       addRenderableWidget(Button.builder(Component.empty(),b->{if(selected==n)join();else{selected=n;deleteArmed="";rebuildWidgets();}}).bounds(cardX,50+(i-off)*64,cardW,56).build());}
-    boolean compact=width<400;int x=compact?(width-268)/2:width/2-183,y=height-54;
-    int wJoin=compact?48:70,wDash=compact?54:80,wRename=compact?56:64,wDelete=compact?44:64,wCreate=compact?50:72;
+    boolean compact=width<500;int x=compact?(width-332)/2:width/2-221,y=height-54;
+    int wJoin=compact?48:70,wDash=compact?54:80,wOptions=compact?58:70,wRename=compact?56:64,wDelete=compact?44:64,wCreate=compact?50:72;
     Button j=addRenderableWidget(Ui.button("Join",x,y,wJoin,this::join));
     Button d=addRenderableWidget(Ui.button(compact?"Dash":"Dashboard",x+wJoin+4,y,wDash,()->{if(pick())go(new Dash(this));}));
-    Button rn=addRenderableWidget(Ui.button("Rename",x+wJoin+wDash+8,y,wRename,this::rename));
-    Button del=addRenderableWidget(Ui.button(deleteArmed.equals(selected>=0&&selected<servers.size()?servers.get(selected)[0]:"")?"Confirm":compact?"Del":"Delete",x+wJoin+wDash+wRename+12,y,wDelete,this::delete));
-    addRenderableWidget(Ui.button("Create",x+wJoin+wDash+wRename+wDelete+16,y,wCreate,()->go(new Ui.Create(this))));
-    boolean has=selected>=0&&selected<servers.size();j.active=d.active=rn.active=del.active=has;
+    Button opt=addRenderableWidget(Ui.button("Options",x+wJoin+wDash+8,y,wOptions,this::options));
+    Button rn=addRenderableWidget(Ui.button("Rename",x+wJoin+wDash+wOptions+12,y,wRename,this::rename));
+    Button del=addRenderableWidget(Ui.button(deleteArmed.equals(selected>=0&&selected<servers.size()?servers.get(selected)[0]:"")?"Confirm":compact?"Del":"Delete",x+wJoin+wDash+wOptions+wRename+16,y,wDelete,this::delete));
+    addRenderableWidget(Ui.button("Create",x+wJoin+wDash+wOptions+wRename+wDelete+20,y,wCreate,()->go(new Ui.Create(this))));
+    boolean has=selected>=0&&selected<servers.size();j.active=d.active=opt.active=rn.active=del.active=has;
     int x2=width/2-154,y2=height-28;
     addRenderableWidget(Ui.button("Settings",x2,y2,100,()->go(new Options(this))));
     addRenderableWidget(Ui.button("Refresh",x2+104,y2,100,()->{selected=-1;deleteArmed="";load();rebuildWidgets();}));

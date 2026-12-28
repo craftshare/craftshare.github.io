@@ -109,6 +109,13 @@ async function route(req, env) {
   // Anyone can make servers. Each one is only open to its creator and the people they add.
   const boss = me.uuid === env.OWNER_UUID;
   const roleOn = async (srv) => boss ? "owner" : (await q("SELECT role FROM grants WHERE server=? AND uuid=?", srv, me.uuid).first())?.role;
+  if (a === "role" && m === "GET") {
+    const server = url.searchParams.get("server") || "";
+    need(/^state(-\d+)?$/.test(server), 400, "Bad server");
+    const role = await roleOn(server);
+    need(role, 403, "You are not on this server");
+    return json({ role });
+  }
   if (a === "allow") {
     const { uuid, server, remove } = await body();
     need(/^[0-9a-f]{32}$/.test(uuid) && /^state(-\d+)?$/.test(server), 400, "Bad player or server");
