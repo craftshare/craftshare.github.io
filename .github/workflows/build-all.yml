@@ -1,4 +1,4 @@
-name: Build changed mod versions
+name: Build Minecraft mod versions
 on:
   push:
   workflow_dispatch:
@@ -60,7 +60,11 @@ jobs:
           ]
           print("matrix=" + json.dumps({"include": selected}, separators=(",", ":")))
           print("count=" + str(len(selected)))
+          print("selected=" + ", ".join(item["dir"] for item in selected))
           PY
+      - name: Show mod versions selected
+        if: always()
+        run: echo "Mod builds selected: ${{ steps.matrix.outputs.selected }}" >> "$GITHUB_STEP_SUMMARY"
   build:
     needs: detect
     if: needs.detect.outputs.count != '0'
