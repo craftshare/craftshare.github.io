@@ -64,7 +64,8 @@ jobs:
           PY
       - name: Show mod versions selected
         if: always()
-        run: echo "Mod builds selected: ${{ steps.matrix.outputs.selected }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Mod builds selected: ${{ steps.matrix.outputs.selected }}" >> "$GITHUB_STEP_SUMMARY"
   build:
     needs: detect
     if: needs.detect.outputs.count != '0'
