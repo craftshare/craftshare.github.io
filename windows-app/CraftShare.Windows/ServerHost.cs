@@ -38,7 +38,8 @@ internal sealed class ServerHost : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(publicAddress)) throw new InvalidOperationException("Enter your Playit Java tunnel address first.");
         if (settings.Loader is not ("purpur" or "paper"))
             throw new InvalidOperationException("The Windows host currently supports Paper and Purpur server releases.");
-        if (settings.Version != "26.4.1") throw new InvalidOperationException("This app build currently hosts Minecraft 26.4.1 servers.");
+        if (BuildInfo.MinecraftVersion != "all" && settings.Version != BuildInfo.MinecraftVersion)
+            throw new InvalidOperationException($"This app build is for Minecraft {BuildInfo.MinecraftVersion}; this shared server uses {settings.Version}. Download the matching app build.");
         await EnsureServerFilesAsync(ct);
         string dir = store.ServerDirectory;
         File.WriteAllText(Path.Combine(dir, "eula.txt"), "eula=true\n");
@@ -161,10 +162,17 @@ internal sealed class ServerHost : IAsyncDisposable
     {
         string plugins = Path.Combine(store.ServerDirectory, "plugins");
         Directory.CreateDirectory(plugins);
+        foreach (string name in new[] { "Geyser-Spigot.jar", "floodgate-spigot.jar" })
+        {
+            string jar = Path.Combine(plugins, name);
+            string disabled = jar + ".disabled";
+            if (!File.Exists(jar) && File.Exists(disabled)) File.Move(disabled, jar);
+        }
         await DownloadIfMissingAsync("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot",
             Path.Combine(plugins, "Geyser-Spigot.jar"), ct);
         await DownloadIfMissingAsync("https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot",
             Path.Combine(plugins, "floodgate-spigot.jar"), ct);
+        await File.WriteAllTextAsync(Path.Combine(plugins, ".craftshare-bedrock-managed"), "enabled\n", ct);
     }
 
     private async Task DownloadIfMissingAsync(string url, string path, CancellationToken ct)

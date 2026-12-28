@@ -8,5 +8,9 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CraftShare</AssemblyName>
     <RootNamespace>CraftShare.Windows</RootNamespace>
+    <MinecraftBuildVersion Condition="'$(MinecraftBuildVersion)' == ''">all</MinecraftBuildVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="MinecraftBuildVersion" Value="$(MinecraftBuildVersion)" />
+  </ItemGroup>
 </Project>

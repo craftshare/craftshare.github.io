@@ -68,6 +68,7 @@ async function route(req, env) {
     need(typeof p.password === "string" && p.password.length >= 10 && p.password.length <= 256, 400, "Password must be 10 to 256 characters");
     const server = p.server == null || p.server === "" ? null : String(p.server);
     need(server === null || /^state(-\d+)?$/.test(server), 400, "Bad server");
+    const grantRole = p.role === "owner" ? "owner" : "host";
     const uuid = crypto.randomUUID().replaceAll("-", "");
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     const appId = Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -80,24 +81,23 @@ async function route(req, env) {
     const appHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(appId))), (x) => x.toString(16).padStart(2, "0")).join("");
     try {
       const batch = [q("INSERT INTO app_accounts VALUES(?,?,?,?,?,?)", p.username, uuid, appHash, b64(salt), passwordHash, iterations)];
-      if (server) batch.push(q("INSERT INTO grants VALUES(?,?, 'host')", server, uuid));
+      if (server) batch.push(q("INSERT INTO grants VALUES(?,?,?)", server, uuid, grantRole));
       await env.DB.batch(batch);
     } catch {
       throw new Fail(409, "That username is already registered");
     }
-    return json({ username: p.username, uuid, appId, server, role: server ? "host" : null }, 201);
+    return json({ username: p.username, uuid, appId, server, role: server ? grantRole : null }, 201);
   }
   if (a === "app" && id === "login" && m === "POST") {
     const p = await body();
-    need(typeof p.username === "string" && typeof p.password === "string" && typeof p.appId === "string", 400, "Enter your username, password, and app ID");
+    need(typeof p.username === "string" && typeof p.password === "string", 400, "Enter your username and password");
     const account = await q("SELECT * FROM app_accounts WHERE username=?", p.username).first();
     need(account, 401, "Username, password, or app ID is incorrect");
-    const appHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(p.appId))), (x) => x.toString(16).padStart(2, "0")).join("");
     const salt = Uint8Array.from(atob(account.salt), (c) => c.charCodeAt(0));
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(p.password), "PBKDF2", false, ["deriveBits"]);
     const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: account.iterations }, key, 256);
     const passwordHash = btoa(String.fromCharCode(...new Uint8Array(bits)));
-    need(appHash === account.app_hash && passwordHash === account.password_hash, 401, "Username, password, or app ID is incorrect");
+    need(passwordHash === account.password_hash, 401, "Username or password is incorrect");
     const token = crypto.randomUUID() + crypto.randomUUID();
     await q("INSERT INTO sessions VALUES(?,?,?,?)", token, account.uuid, p.username, now + 30 * 86400).run();
     return json({ token, uuid: account.uuid, name: p.username });

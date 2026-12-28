@@ -31,6 +31,32 @@ internal sealed class ServerStore
     public void MarkDirty() => File.WriteAllText(DirtyPath, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
     public void MarkClean() => File.Delete(DirtyPath);
 
+    public async Task SetBedrockAsync(bool enabled, CancellationToken ct)
+    {
+        string metadata = Path.Combine(serverDir, "craftshare-server.json");
+        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadata, ct));
+        var values = new Dictionary<string, object?>();
+        foreach (var property in doc.RootElement.EnumerateObject())
+            values[property.Name] = property.Value.Clone();
+        values["bedrock"] = enabled;
+        await File.WriteAllTextAsync(metadata, JsonSerializer.Serialize(values), ct);
+        string plugins = Path.Combine(serverDir, "plugins");
+        string marker = Path.Combine(plugins, ".craftshare-bedrock-managed");
+        if (enabled) Directory.CreateDirectory(plugins);
+        if (!enabled && File.Exists(marker))
+        {
+            foreach (string name in new[] { "Geyser-Spigot.jar", "floodgate-spigot.jar" })
+            {
+                string path = Path.Combine(plugins, name);
+                if (File.Exists(path)) File.Move(path, path + ".disabled", overwrite: true);
+            }
+            File.Delete(marker);
+        }
+        MarkDirty();
+        await SaveChangesAsync(ct);
+        MarkClean();
+    }
+
     public async Task<ServerSettings> SyncAsync(CancellationToken ct)
     {
         Directory.CreateDirectory(serverDir);

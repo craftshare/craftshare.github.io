@@ -12,6 +12,7 @@ internal sealed class CraftShareClient : IDisposable
     public string Token { get; private set; } = "";
     public string UserId { get; private set; } = "";
     public string Username { get; private set; } = "";
+    public string ServerRole { get; private set; } = "";
     public string ServerTag { get; private set; } = "state";
     public bool SignedIn => Token.Length > 0;
 
@@ -21,13 +22,13 @@ internal sealed class CraftShareClient : IDisposable
         ServerTag = tag;
     }
 
-    public async Task LoginAsync(string groupUrl, string username, string password, string appId, CancellationToken ct)
+    public async Task LoginAsync(string groupUrl, string username, string password, CancellationToken ct)
     {
         if (!Uri.TryCreate(groupUrl.Trim().TrimEnd('/'), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("Enter the HTTPS URL of your CraftShare Worker.");
         service = uri;
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(service, "/app/login"));
-        req.Content = JsonContent(new { username, password, appId });
+        req.Content = JsonContent(new { username, password });
         using var response = await http.SendAsync(req, ct);
         using var doc = await ReadJsonAsync(response, ct);
         Token = NeedString(doc.RootElement, "token");
@@ -51,6 +52,13 @@ internal sealed class CraftShareClient : IDisposable
 
     public async Task<JsonDocument> GetReleaseAsync(string tag, CancellationToken ct) =>
         await GetJsonAsync("/gh/releases/tags/" + Uri.EscapeDataString(tag), ct);
+
+    public async Task<string> GetRoleAsync(string tag, CancellationToken ct)
+    {
+        using var doc = await GetJsonAsync("/role?server=" + Uri.EscapeDataString(tag), ct);
+        ServerRole = NeedString(doc.RootElement, "role");
+        return ServerRole;
+    }
 
     public async Task<byte[]> DownloadAssetAsync(string assetId, CancellationToken ct)
     {
