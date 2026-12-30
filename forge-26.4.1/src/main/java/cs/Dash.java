@@ -46,9 +46,9 @@ public class Dash extends Screen {
   private void redo(){rebuildWidgets();}
   private void show(int n){tab=n;off=0;open=null;apply=null;armed="";typed="";note="";redo();}
   private void command(String c){
-    if(!Admin.op())note=why();
-    else if(Host.hosting)Host.command(c);
-    else if(minecraft.getConnection()!=null)minecraft.getConnection().sendCommand(c);
+    if(Host.hosting){
+      if(Admin.op())Host.command(c);else note="Only the server creator can use the host console";
+    }else if(minecraft.getConnection()!=null)minecraft.getConnection().sendCommand(c);
     else note="Join the server first";
   }
   private void ask(String name,String value,Consumer<String> done){editName=name;typed=value;apply=done;redo();}
@@ -125,6 +125,12 @@ public class Dash extends Screen {
       out.add(new Row("RAM: "+ram+" GB (click to change)","",()->perf(ram%16+1,mode)));
       out.add(new Row("Java flags: "+mode+" (click to change)","",()->perf(ram,Perf.MODES[(List.of(Perf.MODES).indexOf(mode)+1)%3])));
     }else if(tab==3){
+      boolean bedrock=Files.exists(root().resolve("craftshare-server.json"))&&JsonParser.parseString(Files.readString(root().resolve("craftshare-server.json"))).getAsJsonObject().has("bedrock")&&JsonParser.parseString(Files.readString(root().resolve("craftshare-server.json"))).getAsJsonObject().get("bedrock").getAsBoolean();
+      out.add(new Row("Bedrock compatibility: "+(bedrock?"ON":"OFF"),"",()->{
+        if(!Admin.op()){note="Only the server owner can change Bedrock compatibility";return;}
+        note="Saving Bedrock compatibility...";
+        new Thread(()->{try{Admin.setBedrock(Host.server,!bedrock);note="Bedrock compatibility saved. Restart the server to apply it.";}catch(Exception e){note="Bedrock update failed: "+e.getMessage();}dirty=true;},"craftshare-bedrock-dashboard").start();
+      }));
       Path f=root().resolve("server.properties");var lines=Files.readAllLines(f);
       for(int i=0;i<lines.size();i++){
         int n=i,eq=lines.get(i).indexOf('=');if(eq<0||lines.get(i).startsWith("#"))continue;
@@ -151,7 +157,7 @@ public class Dash extends Screen {
       var g=gamerules();
       if(g==null){note="Join the server to see gamerules";return out;}
       var nodes=g.getChildren().stream().filter(n->!n.getName().startsWith("minecraft:")||g.getChild(n.getName().substring(10))==null).sorted(Comparator.comparing(n->n.getName())).toList();
-      if(!asked&&Host.hosting){asked=true;for(var n:nodes)Host.command("gamerule "+n.getName());}
+      if(!asked){asked=true;for(var n:nodes)command("gamerule "+n.getName());}
       for(var n:nodes){
         String r=n.getName(),key=r.replace("minecraft:",""),v=values.getOrDefault(key,"?");
         boolean bool=n.getChildren().stream().anyMatch(a->a instanceof com.mojang.brigadier.tree.ArgumentCommandNode<?,?> arg&&arg.getType() instanceof com.mojang.brigadier.arguments.BoolArgumentType);

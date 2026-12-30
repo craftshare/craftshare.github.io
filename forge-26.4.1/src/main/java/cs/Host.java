@@ -155,7 +155,7 @@ public class Host {
   }
   static String speed(){return String.format(java.util.Locale.ROOT,"%.1f MB/s",transferMiBs);}
   static synchronized boolean writeLock() throws Exception {
-    var lock=new JsonObject();lock.addProperty("address",address);lock.addProperty("closing",closing);lock.addProperty("time",expired?0:System.currentTimeMillis()/1000);lock.addProperty("stopped",stopped);
+    var lock=new JsonObject();lock.addProperty("address",address);lock.addProperty("owner",Minecraft.getInstance().getUser().getProfileId().toString());lock.addProperty("closing",closing);lock.addProperty("time",expired?0:System.currentTimeMillis()/1000);lock.addProperty("stopped",stopped);
     var body=new JsonObject();body.addProperty("message","lock");
     body.addProperty("content",Base64.getEncoder().encodeToString(lock.toString().getBytes()));
     if(sha!=null)body.addProperty("sha",sha);
@@ -171,6 +171,19 @@ public class Host {
     if(r.statusCode()!=200)throw new IOException("GitHub HTTP "+r.statusCode());
     var o=JsonParser.parseString(r.body()).getAsJsonObject();sha=o.get("sha").getAsString();
     return JsonParser.parseString(new String(Base64.getMimeDecoder().decode(o.get("content").getAsString()))).getAsJsonObject();
+  }
+  static void unlock() throws Exception {
+    String me=Minecraft.getInstance().getUser().getProfileId().toString();
+    for(int attempt=0;attempt<3;attempt++){
+      JsonObject current=readLock();if(current==null)return;
+      boolean mine=current.has("owner")?me.equals(current.get("owner").getAsString()):address.equals(current.get("address").getAsString());
+      if(!mine)return;
+      var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
+      var r=send(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build(),BodyHandlers.ofString());
+      if(r.statusCode()<300||r.statusCode()==404)return;
+      if(r.statusCode()!=409)throw new IOException("HTTP "+r.statusCode()+" while unlocking server");
+    }
+    add("Lock changed while stopping; kept the newer lock state.");
   }
   static void run(Screen parent) throws Exception {
     login();
@@ -197,8 +210,7 @@ public class Host {
       Thread beat=new Thread(()->{while(true){try{Thread.sleep(45000);if(!writeLock()){var cur=readLock();if(cur==null||cur.get("address").getAsString().equals(address)){if(!writeLock())status("Lost lock");}else status("Lost lock");}}catch(InterruptedException e){return;}catch(Exception e){e.printStackTrace();}}});
       beat.setDaemon(true);beat.start();
       try{host(parent);}catch(Exception e){
-        {beat.interrupt();beat.join();var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
-          try{text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());}catch(Exception x){e.addSuppressed(x);}}
+        {beat.interrupt();beat.join();try{unlock();}catch(Exception x){e.addSuppressed(x);}}
         throw e;}finally{beat.interrupt();beat.join();}
       return;
     }
@@ -214,6 +226,8 @@ public class Host {
       if(++tick%10==0&&request==null)Admin.poll();
       String r=request;request=null;
       if("stop".equals(r)){stopped=true;return;}
+      if(r!=null&&r.startsWith("command:")){command(r.substring(8));}
+      if(r!=null&&r.startsWith("bedrock:"))try{Admin.applyBedrock(Boolean.parseBoolean(r.substring(8)));status("Bedrock setting saved. Restart to apply.");}catch(Exception e){status("Bedrock setting failed: "+e.getMessage());}
       if("restart".equals(r)){
         status("Restarting...");boolean was=joined&&gone==0;stop();proc.waitFor();log.join();
         String addr=Files.readString(BASE.resolve("local"));
@@ -408,9 +422,7 @@ public class Host {
     for(int i=1;;i++){try{save();break;}catch(IOException e){if(i>=3)throw e;status("Save failed, retrying...");Thread.sleep(5000L*i);}}
     Files.delete(BASE.resolve("dirty"));
     if(stopped){expired=true;writeLock();status("Server stopped and saved.");return;}
-    var del=new JsonObject();del.addProperty("message","unlock");del.addProperty("sha",sha);
-    synchronized(Host.class){del.addProperty("sha",sha);}
-    text(req(API+repo+file("lock")).method("DELETE",HttpRequest.BodyPublishers.ofString(del.toString())).build());
+    unlock();
     status("Saved.");
   }
   static synchronized void stop() throws IOException {

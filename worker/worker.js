@@ -181,6 +181,7 @@ async function route(req, env) {
     } else if (asset) ok = ["GET", "DELETE"].includes(m) && (await release()).assets.some((x) => String(x.id) === asset[1]);
     else if (path === `releases/tags/${srv}`) ok = m === "GET";
     else ok = ["GET", "PUT", "DELETE"].includes(m) && (path === `contents/lock${suffix}.json` || path === `contents/request${suffix}.json`);
+    if (!upload && path === `contents/request${suffix}.json` && m === "PUT") need((RANK[await roleOn(srv)] ?? 0) >= RANK.op, 403, "Only a server operator can send host commands");
     need(ok, 403, "Not allowed");
 
     const headers = { ...gh };

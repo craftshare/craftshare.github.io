@@ -151,15 +151,20 @@ public class Admin {
     JsonObject s=selectedSettings(id);return s.has("bedrock")&&s.get("bedrock").getAsBoolean();
   }
   static void setBedrock(String id,boolean enabled) throws Exception {
-    Host.login();Host.repo="";if(!Host.select(id))throw new IOException("Stop hosting before changing server options");
+    Host.login();Host.repo="";
     JsonObject role=Host.json(Net.SERVICE+"/role?server="+java.net.URLEncoder.encode(id,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
     if(!role.get("role").getAsString().equals("owner"))throw new IOException("Only the server owner can change Bedrock compatibility");
-    JsonObject s=selectedSettings(id);String loader=s.get("loader").getAsString();
+    if(Host.hosting){applyBedrock(enabled);return;}
+    if(Host.busy){power("bedrock:"+enabled);return;}
+    if(!Host.select(id))throw new IOException("Stop your current server first");
+    applyBedrock(enabled);
+  }
+  static void applyBedrock(boolean enabled) throws Exception {
+    Path settingsFile=Host.dir.resolve("craftshare-server.json");
+    JsonObject s=JsonParser.parseString(Files.readString(settingsFile)).getAsJsonObject();String loader=s.get("loader").getAsString();
     if(enabled&&!List.of("paper","purpur","spigot","bukkit").contains(loader))throw new IOException("Bedrock compatibility requires Paper or Purpur");
     if(s.has("bedrock")&&s.get("bedrock").getAsBoolean()==enabled)return;
-    s.addProperty("bedrock",enabled);Files.writeString(Host.dir.resolve("craftshare-server.json"),s.toString());
-    if(!enabled)Host.disableBedrock();
-    Host.save();
+    s.addProperty("bedrock",enabled);Files.writeString(settingsFile,s.toString());if(!Host.hosting)Host.save();
   }
   static void renameServer(String id,String name) throws Exception {
     if(name.isBlank()||name.length()>32)throw new IOException("Name must be 1 to 32 characters");
