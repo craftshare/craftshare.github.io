@@ -203,7 +203,8 @@ public class Host {
     if(r.statusCode()==302)download(r.headers().firstValue("location").orElseThrow(),to);
     else if(r.statusCode()!=200)throw new IOException("Asset HTTP "+r.statusCode());
   }
-  static final int N=32;
+  // Smaller release assets stay under Cloudflare's 100 MB request body cap.
+  static final int N=256;
   static List<List<Path>> buckets() throws IOException {
     var out=new ArrayList<List<Path>>();for(int i=0;i<N;i++)out.add(new ArrayList<>());
     // Paper and Purpur rebuild these folders from the server jar, so never transfer them

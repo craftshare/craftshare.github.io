@@ -8,7 +8,7 @@ namespace CraftShare.Windows;
 
 internal sealed class ServerStore
 {
-    private const int BucketCount = 64;
+    private const int BucketCount = 256;
     private const string EmptyBucketHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private readonly CraftShareClient api;
     private readonly Action<string> status;
