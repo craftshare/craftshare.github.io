@@ -16,7 +16,7 @@ public class Ui {
     public Status(Screen back){super(Component.literal("CraftShare"));this.back=back;}
     @Override protected void init(){line=addRenderableWidget(new StringWidget(0,height/2-20,width,20,Component.empty(),font));addRenderableWidget(button("Console",width/2-105,height/2+20,100,()->open(new Dash(this))));addRenderableWidget(button("Hide",width/2+5,height/2+20,100,this::onClose));tick();}
     @Override public void tick(){center(line,Host.last,font,width);}
-    @Override public void extractRenderState(GuiGraphicsExtractor g){super.extractRenderState(g);if(Host.progressPct>=0){int x=width/2-150,y=height/2+2;g.fill(x,y,x+300,y+7,0xFF263746);g.fill(x,y,x+Host.progressPct*3,y+7,0xFF47D7C2);g.fill(x,y,x+Host.progressPct*3,y+2,0xFF9AFFF0);}}
+    @Override public void extractRenderState(GuiGraphicsExtractor g){super.extractRenderState(g);int x=width/2-150,y=height/2+2;if(Host.progressPct>=0){g.fill(x,y,x+300,y+7,0xFF263746);g.fill(x,y,x+Host.progressPct*3,y+7,0xFF47D7C2);g.fill(x,y,x+Host.progressPct*3,y+2,0xFF9AFFF0);}if(Host.transferActive){String speed=Host.transferDirection+" "+Host.speed();int w=font.width(speed)+12;g.fill(width/2-w/2,y+13,width/2+w/2,y+31,0xFF172532);g.text(font,speed,width/2-font.width(speed)/2,y+17,0xFF91E2D3,false);}}
     @Override public void onClose(){minecraft.gui.setScreen(back);}
   }
   public static class Create extends Screen {

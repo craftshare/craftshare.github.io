@@ -28,6 +28,9 @@ public class Host {
   static volatile String last="Connecting...";
   static volatile int progressPct=-1;
   static volatile int progressEnd=100;
+  static volatile double transferMiBs;
+  static volatile String transferDirection="";
+  static volatile boolean transferActive;
   static void progress(String label,int percent){progressPct=Math.max(0,Math.min(100,percent));last=label+" "+progressPct+"%";}
   private static final ArrayDeque<String> LOG=new ArrayDeque<>();
   static synchronized void add(String x){LOG.add(x);if(LOG.size()>200)LOG.remove();}
@@ -70,6 +73,24 @@ public class Host {
     if(busy&&!id.equals(server))return false;
     server=id;BASE=id.equals("state")?ROOT:ROOT.resolve(id);BASE=ROOT.resolve("group-"+Integer.toHexString(Net.SERVICE.hashCode())).resolve(id);return true;
   }
+  static void cleanupServers(Set<String> listed){
+    Path group=ROOT.resolve("group-"+Integer.toHexString(Net.SERVICE.hashCode()));if(!Files.isDirectory(group))return;
+    try(var dirs=Files.list(group)){
+      for(Path p:dirs.toList()){
+        String id=p.getFileName().toString();if(!Files.isDirectory(p))continue;
+        if(busy&&id.equals(server))continue;
+        if(!id.matches("state(-\\d+)?")||!listed.contains(id)){deleteTree(p);continue;}
+        Path dirty=p.resolve("dirty");var backups=new ArrayList<Path>();
+        try(var children=Files.list(p)){for(Path b:children.filter(x->x.getFileName().toString().startsWith("backup-")&&Files.isDirectory(x)).toList())backups.add(b);}
+        backups.sort(Comparator.comparing(Path::toString).reversed());int keep=0;
+        for(int i=keep;i<backups.size();i++)deleteTree(backups.get(i));
+      }
+    }catch(IOException e){add("Local server cleanup failed: "+e.getMessage());}
+  }
+  static void deleteTree(Path root) throws IOException {
+    if(!Files.exists(root,LinkOption.NOFOLLOW_LINKS))return;
+    try(var walk=Files.walk(root)){for(Path p:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}
+  }
   static String file(String kind){return "/contents/"+kind+(server.equals("state")?"":"-"+server)+".json";}
   static String token, address="";
   static volatile boolean closing, hosting, hooked;
@@ -97,7 +118,7 @@ public class Host {
   }
   static volatile Thread worker;
   static void login() throws Exception {if(token==null)token=Net.login();}
-  static void status(String s){progressPct=-1;last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
+  static void status(String s){progressPct=-1;transferMiBs=0;transferDirection="";transferActive=false;last=s;add("[CraftShare] "+s);System.out.println("[CraftShare] "+s);if(entry!=null)Minecraft.getInstance().execute(()->entry.motd=Component.literal(s));}
   static void connect(Screen parent,String addr){
     Minecraft mc=Minecraft.getInstance();
     mc.execute(()->{bypass=true;ConnectScreen.startConnecting(parent,mc,ServerAddress.parseString(addr),new ServerData("CraftShare",addr,ServerData.Type.OTHER),false,null);bypass=false;});
@@ -123,9 +144,16 @@ public class Host {
   static JsonElement json(String u) throws Exception {return JsonParser.parseString(get(u));}
   static void download(String u,Path to) throws Exception {
     Files.deleteIfExists(to);
-    var res=send(req(u).build(),BodyHandlers.ofFile(to));
+    var res=send(req(u).build(),BodyHandlers.ofInputStream());
     if(res.statusCode()>=300)throw new IOException("Download failed "+u);
+    try(var in=res.body();var out=Files.newOutputStream(to)){copyTransfer(in,out);}
   }
+  static void copyTransfer(InputStream in,OutputStream out) throws IOException {
+    transferMiBs=0;transferDirection="↓";transferActive=true;long start=System.nanoTime(),bytes=0,lastUpdate=start;byte[] buffer=new byte[1024*1024];
+    try{for(int n;(n=in.read(buffer))>=0;){if(n==0)continue;out.write(buffer,0,n);bytes+=n;long now=System.nanoTime();if(now-lastUpdate>=250_000_000L){transferMiBs=(bytes/(double)(now-start))*1_000_000_000d/1048576d;lastUpdate=now;}}}
+    finally{long elapsed=System.nanoTime()-start;transferMiBs=elapsed<=0?0:(bytes/(double)elapsed)*1_000_000_000d/1048576d;transferActive=false;}
+  }
+  static String speed(){return String.format(java.util.Locale.ROOT,"%.1f MB/s",transferMiBs);}
   static synchronized boolean writeLock() throws Exception {
     var lock=new JsonObject();lock.addProperty("address",address);lock.addProperty("closing",closing);lock.addProperty("time",expired?0:System.currentTimeMillis()/1000);lock.addProperty("stopped",stopped);
     var body=new JsonObject();body.addProperty("message","lock");
@@ -202,9 +230,10 @@ public class Host {
   }
   static void fetch(JsonObject asset,Path to) throws Exception {
     Files.deleteIfExists(to);
-    var r=HTTP.send(req(asset.get("url").getAsString()).header("Accept","application/octet-stream").build(),BodyHandlers.ofFile(to));
-    if(r.statusCode()==302)download(r.headers().firstValue("location").orElseThrow(),to);
-    else if(r.statusCode()!=200)throw new IOException("Asset HTTP "+r.statusCode());
+    var r=HTTP.send(req(asset.get("url").getAsString()).header("Accept","application/octet-stream").build(),BodyHandlers.ofInputStream());
+    if(r.statusCode()==302){r.body().close();download(r.headers().firstValue("location").orElseThrow(),to);}
+    else if(r.statusCode()!=200){r.body().close();throw new IOException("Asset HTTP "+r.statusCode());}
+    else try(var in=r.body();var out=Files.newOutputStream(to)){copyTransfer(in,out);}
   }
   // Keep each release asset below Cloudflare's 100 MB request cap for large worlds.
   // Smaller release assets stay under Cloudflare's 100 MB request body cap.
@@ -236,10 +265,9 @@ public class Host {
   // make the local copy match the latest save, downloading only what changed
   static synchronized void sync() throws Exception {
     dir=BASE.resolve("server");
-    if(Files.exists(BASE.resolve("dirty"))){ // last upload failed: keep that copy
-      if(Files.exists(dir))Files.move(dir,BASE.resolve("backup-"+System.currentTimeMillis()));
-      Files.delete(BASE.resolve("dirty"));
-    }
+    if(Files.exists(BASE.resolve("dirty"))&&Files.isRegularFile(dir.resolve("craftshare-server.json"))){status("Recovering the last local server state...");return;}
+    Files.deleteIfExists(BASE.resolve("dirty"));
+    if(Files.isDirectory(BASE))try(var old=Files.list(BASE)){for(Path p:old.filter(x->x.getFileName().toString().startsWith("backup-")).toList())deleteTree(p);}
     Files.createDirectories(dir);
     var rel=release();var zips=assets(rel,"server");var mans=assets(rel,"m-");
     Path tmp=BASE.resolve("down.tmp"), seen=BASE.resolve("imported");
@@ -247,32 +275,37 @@ public class Host {
     if(!zips.isEmpty()&&(mans.isEmpty()||made.compareTo(mans.get(0).get("created_at").getAsString())>0)){
       if(Files.exists(seen)&&Files.readString(seen).equals(made)&&Files.exists(dir.resolve("craftshare-server.json")))return;
       for(var b:buckets())for(Path p:b)Files.delete(p);
-      fetch(zips.get(0),tmp);unzip(tmp);Files.writeString(seen,made);return;
+      progress("Downloading server",0);fetch(zips.get(0),tmp);unzip(tmp);Files.writeString(seen,made);progress("Download complete",100);return;
     }
     if(mans.isEmpty())throw new IOException("Upload server.zip to the 'state' release first");
-    fetch(mans.get(0),tmp);
+    progress("Checking saved version",0);fetch(mans.get(0),tmp);
     var want=JsonParser.parseString(Files.readString(tmp)).getAsJsonArray();
     int count=want.size();if(count<1||count>256)throw new IOException("Unsupported server save format");
-    var have=buckets(count);
+    var have=buckets(count);JsonObject cached=new JsonObject(),nextCache=new JsonObject();Path cacheFile=BASE.resolve("hash-cache.json");
+    try{if(Files.exists(cacheFile))cached=JsonParser.parseString(Files.readString(cacheFile)).getAsJsonObject();}catch(Exception ignored){}
     for(int i=0;i<count;i++){
-      String h=want.get(i).getAsString();
-      if(hash(have.get(i)).equals(h))continue;
+      String h=want.get(i).getAsString(),key=String.valueOf(i);List<Path> group=have.get(i);String fp=fingerprint(group);
+      JsonObject entry=cached.has(key)&&cached.get(key).isJsonObject()?cached.getAsJsonObject(key):null;
+      String local=entry!=null&&entry.has("fingerprint")&&entry.get("fingerprint").getAsString().equals(fp)&&entry.has("hash")?entry.get("hash").getAsString():hash(group);
+      if(local.equals(h)){var saved=new JsonObject();saved.addProperty("fingerprint",fp);saved.addProperty("hash",h);nextCache.add(key,saved);progress("Checking server",(i+1)*95/count);continue;}
       for(Path p:have.get(i))Files.delete(p);
       var a=assets(rel,"b-"+h);
       if(a.isEmpty()){if(!hash(List.of()).equals(h))throw new IOException("Save is incomplete");continue;}
-      fetch(a.get(0),tmp);unzip(tmp);
+      progress("Downloading server",(i*95)/count);fetch(a.get(0),tmp);unzip(tmp);String nextFp=fingerprint(buckets(count).get(i));var saved=new JsonObject();saved.addProperty("fingerprint",nextFp);saved.addProperty("hash",h);nextCache.add(key,saved);progress("Downloading server",(i+1)*95/count);
     }
+    Files.writeString(cacheFile,nextCache.toString());
+    progress("Download complete",100);
   }
   static void upload(String id,String name,Path file) throws Exception {
-    var raw=HttpRequest.BodyPublishers.ofFile(file);long size=raw.contentLength();int start=progressPct,end=progressEnd;
+    var raw=HttpRequest.BodyPublishers.ofFile(file);long size=raw.contentLength();int start=progressPct,end=progressEnd;transferMiBs=0;transferDirection="↑";transferActive=true;
     HttpRequest.BodyPublisher body=raw;
     if(start>=0&&size>0){
       var monitored=(java.util.concurrent.Flow.Publisher<java.nio.ByteBuffer>)downstream->raw.subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>(){
-        long sent;
+        long sent,begin=System.nanoTime(),lastUpdate=begin;
         public void onSubscribe(java.util.concurrent.Flow.Subscription s){downstream.onSubscribe(s);}
-        public void onNext(java.nio.ByteBuffer b){sent+=b.remaining();progress("Uploading server",start+(int)((end-start)*Math.min(size,sent)/size));downstream.onNext(b);}
-        public void onError(Throwable t){downstream.onError(t);}
-        public void onComplete(){downstream.onComplete();}
+        public void onNext(java.nio.ByteBuffer b){sent+=b.remaining();long now=System.nanoTime();if(now-lastUpdate>=250_000_000L){transferMiBs=(sent/(double)(now-begin))*1_000_000_000d/1048576d;lastUpdate=now;}progress("Uploading server",start+(int)((end-start)*Math.min(size,sent)/size));downstream.onNext(b);}
+        public void onError(Throwable t){transferActive=false;downstream.onError(t);}
+        public void onComplete(){transferActive=false;downstream.onComplete();}
       });
       body=HttpRequest.BodyPublishers.fromPublisher(monitored,size);
     }
@@ -297,7 +330,10 @@ public class Host {
     }
     index=0;
     for(String h:hashes)man.add(h);
-    if(previous!=null&&previous.equals(man)){Files.writeString(cacheFile,nextCache.toString());progress("No changes to upload",100);return;}
+    if(previous!=null&&previous.equals(man)){
+      for(var a:assets(rel,""))if(!keep.contains(a.get("name").getAsString()))text(req(API+repo+"/releases/assets/"+a.get("id").getAsString()).DELETE().build());
+      Files.writeString(cacheFile,nextCache.toString());progress("No changes to upload",100);return;
+    }
     for(var files:groups){
       String h=hashes.get(index),n="b-"+h+".zip";keep.add(n);
       if(files.isEmpty()||!assets(rel,n).isEmpty()){progress("Uploading server",40+(++index*55/N));continue;}

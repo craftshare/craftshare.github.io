@@ -20,13 +20,28 @@ internal sealed class ServerStore
     {
         this.api = api;
         this.status = status;
-        root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CraftShare", "servers", tag);
+        root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CraftShare", "servers", api.GroupKey, tag);
         serverDir = Path.Combine(root, "server");
         stateDir = Path.Combine(root, "sync");
     }
 
     public string ServerDirectory => serverDir;
     private string DirtyPath => Path.Combine(root, "dirty");
+
+    public static void CleanupLocalStores(string groupKey, IEnumerable<string> listedTags)
+    {
+        string group = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CraftShare", "servers", groupKey);
+        if (!Directory.Exists(group)) return;
+        var keep = listedTags.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (string directory in Directory.EnumerateDirectories(group))
+        {
+            string tag = Path.GetFileName(directory);
+            if (!keep.Contains(tag)) { Directory.Delete(directory, recursive: true); continue; }
+            string[] recoveries = Directory.GetDirectories(directory, "recovery-*")
+                .OrderByDescending(x => x, StringComparer.Ordinal).ToArray();
+            foreach (string old in recoveries.Skip(1)) Directory.Delete(old, recursive: true);
+        }
+    }
 
     public void MarkDirty() => File.WriteAllText(DirtyPath, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
     public void MarkClean() => File.Delete(DirtyPath);
@@ -86,6 +101,7 @@ internal sealed class ServerStore
                 return await ReadSettingsAsync(ct, "Recovered local changes; they will upload when hosting stops.");
             }
             status("A newer shared save exists; preserving the interrupted local copy and downloading it.");
+            foreach (string old in Directory.GetDirectories(root, "recovery-*")) Directory.Delete(old, recursive: true);
             string recovery = Path.Combine(root, "recovery-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             Directory.Move(serverDir, recovery);
             Directory.CreateDirectory(serverDir);
@@ -114,6 +130,14 @@ internal sealed class ServerStore
             bool hasLocalState = File.Exists(Path.Combine(stateDir, "manifest.json"));
             if (!hasLocalState) ClearServerDirectory();
             string[] local = ReadLocalHashes();
+            if (local.Length > 0 && local.Length != remote.Length)
+            {
+                ClearServerDirectory();
+                foreach (string archive in Directory.EnumerateFiles(stateDir, "bucket-*.zip")) File.Delete(archive);
+                File.Delete(Path.Combine(stateDir, "manifest.json"));
+                File.Delete(Path.Combine(stateDir, "hash-cache.json"));
+                local = Array.Empty<string>();
+            }
             var byName = assets.ToDictionary(a => a.Name, StringComparer.Ordinal);
             int count = Math.Max(remote.Length, local.Length);
             for (int i = 0; i < count; i++)
@@ -161,10 +185,13 @@ internal sealed class ServerStore
         var manifestAsset = assets.Where(a => a.Name.StartsWith("m-", StringComparison.Ordinal))
             .OrderByDescending(a => a.CreatedAt, StringComparer.Ordinal).FirstOrDefault();
         string[] previous = Array.Empty<string>();
+        var keep = new HashSet<string>(StringComparer.Ordinal);
         if (manifestAsset is not null)
         {
+            keep.Add(manifestAsset.Name);
             using var old = JsonDocument.Parse(await api.DownloadAssetAsync(manifestAsset.Id, ct));
             previous = old.RootElement.EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+            foreach (string hash in previous) keep.Add("b-" + hash + ".zip");
         }
 
         var groups = GetBuckets();
@@ -182,6 +209,8 @@ internal sealed class ServerStore
         }
         if (previous.SequenceEqual(hashes, StringComparer.Ordinal))
         {
+            foreach (var asset in assets)
+                if (!keep.Contains(asset.Name)) await api.DeleteAssetAsync(asset.Id, ct);
             SaveLocalHashes(hashes);
             SaveHashCache(nextCache);
             status("No server changes to upload.");

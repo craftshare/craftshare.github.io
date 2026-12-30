@@ -16,8 +16,9 @@ public class Hub extends Screen {
       var out=new java.util.ArrayList<String[]>();
       for(var e:Host.json(Host.API+"/releases?per_page=100").getAsJsonArray()){
         var o=e.getAsJsonObject();String tag=o.get("tag_name").getAsString();
-        if(tag.startsWith("state"))out.add(new String[]{tag,o.get("name").isJsonNull()?tag:o.get("name").getAsString(),"Checking..."});
+        if(tag.matches("state(-\\d+)?"))out.add(new String[]{tag,o.get("name").isJsonNull()?tag:o.get("name").getAsString(),"Checking..."});
       }
+      Host.cleanupServers(out.stream().map(x->x[0]).collect(java.util.stream.Collectors.toSet()));
       servers=out;note=out.isEmpty()?"No servers yet. Press Create Server":"";dirty=true;
       for(var sv:out){sv[2]=state(sv[0]);}
     }catch(Exception e){note="Error: "+e.getMessage();}dirty=true;},"craftshare-list").start();

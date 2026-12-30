@@ -151,6 +151,7 @@ internal sealed class MainForm : Form
             api = new CraftShareClient();
             await api.LoginAsync(group.Text, username.Text.Trim(), password.Text, lifetime.Token);
             var releases = await api.ListServersAsync(lifetime.Token);
+            ServerStore.CleanupLocalStores(api.GroupKey, releases.Select(x => x.Tag));
             servers.Items.Clear();
             foreach (var release in releases.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)) servers.Items.Add(release);
             servers.DisplayMember = nameof(ServerRelease.Name);

@@ -13,6 +13,7 @@ internal sealed class CraftShareClient : IDisposable
     public string UserId { get; private set; } = "";
     public string Username { get; private set; } = "";
     public string ServerRole { get; private set; } = "";
+    public string GroupKey { get; private set; } = "";
     public string ServerTag { get; private set; } = "state";
     public bool SignedIn => Token.Length > 0;
 
@@ -27,6 +28,7 @@ internal sealed class CraftShareClient : IDisposable
         if (!Uri.TryCreate(groupUrl.Trim().TrimEnd('/'), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("Enter the HTTPS URL of your CraftShare Worker.");
         service = uri;
+        GroupKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(uri.Host.ToLowerInvariant())))[..16].ToLowerInvariant();
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(service, "/app/login"));
         req.Content = JsonContent(new { username, password });
         using var response = await http.SendAsync(req, ct);
